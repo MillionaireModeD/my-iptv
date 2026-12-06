@@ -1255,6 +1255,7 @@ async function aiaSend(q) {
   catch (e) { toast(e.message, true); }
 }
 async function aiaAction(kind) {
+  if (kind === 'test-api') { try { const r = await api('POST','/api/admin/ai/test',{}); toast(r.message, !r.connected); showAia(r.message); } catch(e) { toast(e.message,true); } return; }
   if (kind === 'daily') return void (await aiaSend('Show today’s agent Work planning.'));
   if (kind === 'tomorrow') return void (await aiaSend('What are tomorrow’s schedules? Include agent Work planning and owner My planning separately.'));
   if (kind === 'workplan') return void (await aiaSend('Show today’s agent Work planning.'));
@@ -1319,7 +1320,7 @@ async function adminAiAssist() {
       <div class="grid2">${field('API key', 'apiKey', '', { type: 'password', ph: st.hasKey ? 'Saved key — leave blank to keep' : 'sk-…', attrs: 'autocomplete="new-password"' })}${tzSelect('tz', st.tz || 'Asia/Bangkok', 'Time zone for “today”')}</div>
       <div class="grid2">${field('Base URL', 'baseUrl', st.baseUrl || 'https://api.openai.com/v1', { help: 'Use an HTTPS provider URL; HTTP is refused because prompts can contain planning information.' })}${field('System instructions for the assistant', 'instructions', st.instructions || '', { type: 'textarea', rows: 3 })}</div>
       ${toggle('Allow staff to request consented customer-photo analysis', 'photoAnalysis', st.photoAnalysis !== false, 'Only after a customer opts in and a staff member clicks Analyze; only the image is sent to the configured provider. A human reviews the suggestion.')}
-      <div class="row" style="margin-top:10px"><button type="submit" class="btn primary">💾 Save AI config</button></div></form>` : ''}
+      <div class="row" style="margin-top:10px"><button type="submit" class="btn primary">💾 Save AI config</button><button type="button" class="btn" data-act="aia-act" data-action="test-api">Test saved API connection</button></div></form>` : ''}
     <div class="aia-actions">${quick.join('')}</div>
     <div class="aia-chat" id="aia-chat">${state.admin.aiChat.length ? state.admin.aiChat.map((m) => aiaBubble(m.text, m.who)).join('') : `<div class="aia-empty"><span class="ic">🤖</span><div>Ask anything — “Show both plans”, “What are the alerts?”, “Set up Smarters Pro”, or “How do I load an M3U playlist?”</div></div>`}</div>
     <form data-form="ai-ask" class="aia-input-row" style="margin-top:12px"><input type="text" name="question" placeholder="Ask the AI…" required autocomplete="off" dir="ltr"><button type="submit" class="btn primary">Ask</button><button type="button" class="btn sm" onclick="document.getElementById('aia-photo-input').click()">📎 Photo</button><input id="aia-photo-input" type="file" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="aiaAnalyzePhoto(this)"></form>
