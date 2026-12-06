@@ -1,0 +1,41 @@
+name: Cross-browser and desktop compatibility
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, compatibility-security-fixes]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browsers:
+    name: Browser smoke tests (Chromium, Firefox, WebKit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium firefox webkit
+      - name: Serve public app
+        run: |
+          python -m http.server 8766 --directory public > /tmp/iptv-http.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8766/index.html >/dev/null && break; sleep 1; done
+      - run: python tests/browser-smoke.py
+  desktop:
+    name: Desktop package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - working-directory: desktop
+        run: npm install
+      - working-directory: desktop
+        run: npm run dist
