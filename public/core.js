@@ -308,9 +308,8 @@ const LIFETIME_FIXED_PRICES = Object.freeze({ life1: 499.95, life4: 999.95 });
 export const LIFETIME_PACKAGE_TITLES = Object.freeze({ life1: 'Lifetime Standard · 1 Device', life4: 'Lifetime VIP · 4 Devices' });
 export const isLifetimePackage = (pkg) => LIFETIME_PACKAGE_IDS.includes(String(pkg?.id || pkg || '')) || pkg?.lifetime === true || pkg?.kind === 'lifetime';
 export const lifetimeFixedPrice = (pkg) => LIFETIME_FIXED_PRICES[String(pkg?.id || pkg || '')] || null;
-// Keep the planning view useful without an arbitrary calendar end date: show the current
-// month and the following 11 months. Recalculate from "today" whenever the view is built.
-export const OWNERPLAN_MONTH_COUNT = 12;
+// Rolling 70-year owner planning horizon, including the current month and its 70-year anniversary.
+export const OWNERPLAN_MONTH_COUNT = 70 * 12 + 1;
 export function ownerPlanMonths(today = new Date().toISOString().slice(0, 10)) {
   const month = /^\d{4}-\d{2}$/.test(String(today).slice(0, 7)) ? String(today).slice(0, 7) : new Date().toISOString().slice(0, 7);
   const [year, monthNumber] = month.split('-').map(Number);
