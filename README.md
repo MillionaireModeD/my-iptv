@@ -38,7 +38,7 @@ This repo deploys itself with GitHub Actions on every push:
    - `CLOUDFLARE_API_TOKEN` = the token
    - `CLOUDFLARE_ACCOUNT_ID` = the account ID
 5. Go to **Actions → "Deploy to Cloudflare (free)" → Run workflow**.
-6. When it's done, your app is at `https://my-iptv.<your-subdomain>.workers.dev`. The link is in the workflow log and in Cloudflare → Workers.
+6. When it's done, your app is at `https://intproto-tv.store`. The link is in the workflow log and in Cloudflare → Workers.
 
 ### Demo on GitHub Pages
 Repo **Settings → Pages → Source: GitHub Actions**. The demo is then at `https://<user>.github.io/<repo>/`.
@@ -60,7 +60,7 @@ Open `wrangler.toml`, replace `PASTE_YOUR_KV_NAMESPACE_ID_HERE` with that id, th
 npx wrangler deploy
 ```
 
-You get a link like `https://my-iptv.<you>.workers.dev`. Open it, then:
+Your app is available at `https://intproto-tv.store`. Open it, then:
 
 1. **Sign in** with the default admin login **Iptv / Iptv**, then change it in *Account & backup*.
 2. **API settings:**
@@ -85,7 +85,7 @@ Every trial and new customer gets your INTPROTO-TV email (Arabic, French or Engl
 
 ## Apps for every device (auto-updating)
 Open **/download.html** on any device:
-- **Android phone/tablet, Android TV, TV Box, Fire TV:** APK built automatically by GitHub Actions. TVs: install *Downloader* and type `your-app-url/tv`.
+- **Android phone/tablet, Android TV, TV Box, Fire TV:** APK built automatically by GitHub Actions. TVs: install *Downloader* and type `https://intproto-tv.store/tv`.
 - **iPhone / iPad:** Safari → Share → Add to Home Screen.
 - **Windows / Mac:** Chrome or Edge → Install app (Safari on Mac: File → Add to Dock).
 All versions load the live app, so they update automatically. The APK only needs reinstalling if the Android wrapper itself changes.
