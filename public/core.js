@@ -4591,7 +4591,17 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         if (/smarters|xciptv|tivimate|m3u|xtream|iptv|setup.{0,20}(app|player)|player.{0,20}setup/i.test(q)) return { answer: iptvSetupGuide(), source: 'panel', related: ['/intprototv?tab=ibo'] };
         if (/ibo|player pro|king4k|iboss|roku|stb|media box/i.test(q)) return { answer: `IBO Player setup guide:\n${iboSetupGuide()}`, source: 'panel', related: ['/intprototv?tab=ibo'] };
         if (/plan|today|activity|next/i.test(q)) return { answer: `Today’s Agent Work planning for ${name} (${ctx.today} · ${ctx.timezone}):\n${workLines}\n\nWork-planning rules: ${(wp.rules || []).length ? (wp.rules || []).join(' · ') : 'none yet.'}`, source: 'panel', related: ['/intprototv?tab=workplan'] };
-        return { answer: 'I can help with:\n• Agent Work planning (today/tomorrow).\n• Alerts and subscriptions (Alerts tab).\n• IPTV setup across Smarters Pro, XCIPTV, TiviMate, IBO Player and M3U/Xtream-compatible apps.\n• Campaign copy: generate separate email HTML and WhatsApp-ready plain text.\n• Customer problem photos: upload a photo in this chat for AI troubleshooting.\n• Owner-only actions: create a Resend API, update a sports promo, change a customer program, notify agents.\nNote: the owner’s My planning is private and is never shared.', source: 'panel', related: ['/intprototv?tab=workplan', '/intprototv?tab=ibo', '/intprototv?tab=promos'] };
+        return { answer: aiStatus + '. Live AI answer unavailable; using panel mode. Check AI configuration.\n\nI can help with:\n• Agent Work planning (today/tomorrow).\n• Alerts and subscriptions (Alerts tab).\n• IPTV setup across Smarters Pro, XCIPTV, TiviMate, IBO Player and M3U/Xtream-compatible apps.\n• Campaign copy: generate separate email HTML and WhatsApp-ready plain text.\n• Customer problem photos: upload a photo in this chat for AI troubleshooting.\n• Owner-only actions: create a Resend API, update a sports promo, change a customer program, notify agents.\nNote: the owner’s My planning is private and is never shared.', source: 'panel', related: ['/intprototv?tab=workplan', '/intprototv?tab=ibo', '/intprototv?tab=promos'] };
+      }
+      if (R('POST', '/api/admin/ai/test')) {
+        if (!isOwner) return { status: 403, json: { error: 'Owner only' } };
+        const ai = s.ai || {};
+        if (ai.on === false || !String(ai.apiKey || '').trim() || !secureAiUrl(ai.baseUrl)) return ok({ connected: false, message: 'Check AI enabled, API key and HTTPS base URL.' });
+        try {
+          const r = await fetchFn(trimSlash(ai.baseUrl)+'/chat/completions', {method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+String(ai.apiKey).trim()},body:JSON.stringify({model:ai.model || 'gpt-4o-mini',max_tokens:16,messages:[{role:'user',content:'Reply OK'}]}),signal:AbortSignal.timeout(12000)});
+          const j = await r.json().catch(()=>({}));
+          return ok({connected:!!(r.ok && j.choices?.[0]?.message?.content),message:r.ok ? (j.choices?.[0]?.message?.content ? 'AI connection successful' : 'Empty provider response') : 'Provider HTTP '+r.status});
+        } catch { return ok({connected:false,message:'Provider connection failed'}); }
       }
       if (R('GET', '/api/admin/ai/config')) {
         const ai = s.ai || {};
