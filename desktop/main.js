@@ -2,7 +2,7 @@
 // and lets it talk to the IPTV server directly from this computer.
 const { app, BrowserWindow, ipcMain, shell, session } = require('electron');
 const path = require('path');
-const APP_URL = process.env.INTPROTO_URL || 'https://my-iptv.mollanizar1m.workers.dev';
+const APP_URL = process.env.INTPROTO_URL || 'https://my-iptv.mrkhalil-ben-salah.workers.dev';
 const APP_HOST = new URL(APP_URL).host;
 let ua = 'IPTVSmartersPro';
 
