@@ -8,7 +8,7 @@ on:
 permissions:
   contents: write
 env:
-  APP_URL: ${{ vars.APP_URL || 'https://my-iptv.mrkhalil-ben-salah.workers.dev' }}
+  APP_URL: ${{ vars.APP_URL || 'https://intproto-tv.store' }}
 jobs:
   android:
     name: Build Android & Android TV app
