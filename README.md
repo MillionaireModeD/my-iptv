@@ -113,7 +113,7 @@ Free plan: the relay sleeps after 15 minutes without viewers, so the first chann
 - **Referral (free days for the referrer, never a discount for the buyer):** a friend/family referral who buys an eligible 1-year plan gives **30 days** (1-year), **90 days** (2-device 1-year, $109.99) or **180 days** (4-device 1-year, $139.99). Each customer shares a personal code from **Account → Referral**; capped at **365 days per referrer** and **one award per buyer**. Self-referral and code reuse are blocked. Lifetime plans are not referral-eligible.
 - **Gifts & promotions (one place):** normal customers see `1 month free`, `3 months free`, `6 months free` or `10% / 20% discount` together. **Resellers only ever see 10% or 20% discount** — free months are never shown to resellers.
 - **Lifetime Intproto-TV (fixed, not discounted):** Lifetime Standard **1 Device $499.95** and Lifetime VIP **4 Devices $999.95** across all packages and promotions.
-- **Owner "My planning":** extended through **December 2027**, read-only and synced to the agent panel with a one-time notify-all-agents on go-live (owner can re-notify). Only the owner can edit; agents use **Work planning** for their own tasks.
+- **Owner "My planning":** rolling 12-month calendar that advances automatically, read-only and synced to the agent panel with a one-time notify-all-agents on go-live (owner can re-notify). Only the owner can edit; agents use **Work planning** for their own tasks.
 - **Panels & guide:** owner and agent panels share the same colours/overview and responsive layouts for laptop, iPhone, Samsung and tablets. The in-app agent guide is updated with these rules.
 
 ## Files
