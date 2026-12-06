@@ -60,7 +60,7 @@ The public website (home, pricing, FAQ, privacy, terms) is shown to visitors who
 - **Lifetime Standard — 1 Device: $499.95** and **Lifetime VIP — 4 Devices: $999.95**. These fixed prices apply across all packages and promotions: no discount code, no referral reward and no free months on lifetime plans.
 
 ### Owner "My planning" & agent sync
-- The owner's **🗓️ My planning** schedule now runs through **December 2027** with the same recurring blocks, monthly events and 10 daily API-key slots. Only the owner can edit it.
+- The owner's **🗓️ My planning** schedule uses a **rolling 12-month window**: it starts in the current month and always includes the following 11 months, with the same recurring blocks, monthly events and 10 daily API-key slots. Only the owner can edit it.
 - Agents see a **read-only synced overview** in their panel with the same colours and layout as the owner view; they cannot change owner blocks, checks or API keys.
 - All agents are notified **once** when the updated schedule goes live. The owner can send the notice again from **My planning → Notify agents** after later changes.
 - Agents should check **Work planning** for their own tasks; the owner planning notice links there.
