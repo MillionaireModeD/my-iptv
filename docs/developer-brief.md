@@ -11,7 +11,7 @@ A newer owner request supersedes the promo details that were still open in Q2/Q3
 - **Gifts & promotions visibility:** one simple, shared place shows normal customers `1 month free`, `3 months free`, `6 months free` or `10% / 20% discount`. **Resellers only ever see `10%` or `20%` discount** — never free months.
 - **Lifetime Intproto-TV promotions:** Lifetime Standard **1 Device $499.95** and Lifetime VIP **4 Devices $999.95** across all packages/promotions; these are fixed prices, not discounted and not referral-eligible.
 - **Panel & sync:** owner and agent panels share the same colours/overview and simple laptop + phone (iPhone, Samsung, tablet) layouts. The agent guide page carries all new features.
-- **Owner "My planning":** schedule extended through **December 2027**; a read-only synced overview is available to agents; all agents are notified once when the update is live, and the owner can re-notify.
+- **Owner "My planning":** schedule uses a **rolling 12-month window** with no fixed end date; a read-only synced overview is available to agents; all agents are notified once when the update is live, and the owner can re-notify.
 - **Verification status:** pricing constants, reward-tier table and reseller gift filtering are present in `public/core.js`; referral rewards are granted on Stripe success, receipt approval and paid admin create/renewal; the read-only agent sync view and owner re-notify action are wired in `public/app.js`.
 
 ## New upgrade — 21 Nov 2026: AI capabilities
