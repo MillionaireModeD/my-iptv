@@ -120,7 +120,7 @@ New owner request tracked here; the [developer brief](developer-brief.md) holds 
 | GIFT-02 | Resellers see 10% / 20% discount only | `visibleGifts()` strips free months for resellers; default reseller entries are 10% / 20% only |
 | LIFE-01 | Lifetime Standard 1 device $499.95 / Lifetime VIP 4 devices $999.95, fixed | Added to `plans` and `orderPackages`; lifetime IDs excluded from referral rewards |
 | PANEL-01 | Same colours/overview on owner + agent panels, simple phone/iPhone/Samsung/tablet layouts | Category tokens + responsive CSS added; phone/desktop smoke pass pending live environment |
-| PLAN-01 | Owner "My planning" through Dec 2027, read-only agent sync | Month range helper ends at `2027-12`; agent-facing `/ownerplan/sync` route and **Planning overview** tab wired |
+| PLAN-01 | Owner "My planning" rolling 12-month window, read-only agent sync | Month range helper always returns the current month plus the following 11 months; agent-facing `/ownerplan/sync` route and **Planning overview** tab wired |
 | PLAN-02 | Notify all agents once live; owner can re-notify | `notifyOwnerPlanSync()` one-shot marker on the daily tick; owner **📣 Notify agents** action re-sends on demand |
 | GUIDE-01 | Updated in-app agent guide | New rules appended to the in-app agent guide (`en` / `fr` / `ar`) and to `docs/admin-guide.md` / `docs/user-guide.md` |
 
