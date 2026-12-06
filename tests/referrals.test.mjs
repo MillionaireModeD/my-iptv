@@ -44,7 +44,7 @@ test('referral helpers: reward table, 1/2/4-device annual plans, 3 devices and L
   assert.equal(referralRewardDays({ id: 'p12', days: 365, devices: 1 }, { y1: 7 }), 7);
 });
 
-test('gifts and planning helpers: role-filtered gift data and rolling 12-month calendar', () => {
+test('gifts and planning helpers: role-filtered gift data and calendar through December 2075', () => {
   const s = DEFAULT_SETTINGS();
   const customer = visibleGifts(s, 'customer');
   assert.deepEqual(customer.map((g) => g.id), ['free1', 'free3', 'free6', 'discount10', 'discount20']);
@@ -57,10 +57,10 @@ test('gifts and planning helpers: role-filtered gift data and rolling 12-month c
   assert.ok(reseller.every((g) => g.days === 0 && g.months === 0 && g.pct > 0));
   const range = ownerPlanMonths('2026-11-20');
   assert.equal(range.first, '2026-11-01');
-  assert.equal(range.months.length, 12);
+  assert.equal(range.months.length, 590);
   assert.equal(range.months[0], '2026-11');
-  assert.equal(range.months[11], '2027-10');
-  assert.equal(range.last, '2027-10-31');
+  assert.equal(range.months.at(-1), '2075-12');
+  assert.equal(range.last, '2075-12-31');
 });
 
 test('referral codes: generated, applied once, and exposed with the reward table in the customer panel', async () => {
