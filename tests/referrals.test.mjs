@@ -44,7 +44,7 @@ test('referral helpers: reward table, 1/2/4-device annual plans, 3 devices and L
   assert.equal(referralRewardDays({ id: 'p12', days: 365, devices: 1 }, { y1: 7 }), 7);
 });
 
-test('gifts and planning helpers: role-filtered gift data and months through December 2027', () => {
+test('gifts and planning helpers: role-filtered gift data and rolling 12-month calendar', () => {
   const s = DEFAULT_SETTINGS();
   const customer = visibleGifts(s, 'customer');
   assert.deepEqual(customer.map((g) => g.id), ['free1', 'free3', 'free6', 'discount10', 'discount20']);
@@ -57,8 +57,10 @@ test('gifts and planning helpers: role-filtered gift data and months through Dec
   assert.ok(reseller.every((g) => g.days === 0 && g.months === 0 && g.pct > 0));
   const range = ownerPlanMonths('2026-11-20');
   assert.equal(range.first, '2026-11-01');
-  assert.equal(range.last, '2027-12-31');
-  assert.ok(range.months.includes('2027-12'));
+  assert.equal(range.months.length, 12);
+  assert.equal(range.months[0], '2026-11');
+  assert.equal(range.months[11], '2027-10');
+  assert.equal(range.last, '2027-10-31');
 });
 
 test('referral codes: generated, applied once, and exposed with the reward table in the customer panel', async () => {
@@ -136,8 +138,9 @@ test('gifts, Lifetime prices and owner-planning sync are role-filtered and sanit
   const sync = await x.call('GET', '/api/admin/ownerplan/sync', {}, staffTok);
   assert.equal(sync.status, 200, JSON.stringify(sync.json));
   const body = JSON.stringify(sync.json);
-  assert.ok(sync.json.result.months.includes('2027-12'));
-  assert.equal(sync.json.result.last, '2027-12-31');
+  const expectedRange = ownerPlanMonths(sync.json.result.today);
+  assert.deepEqual(sync.json.result.months, expectedRange.months);
+  assert.equal(sync.json.result.last, expectedRange.last);
   assert.equal(sync.json.result.plan[0].id, 'renewal');
   assert.ok(sync.json.result.agents.some((a) => a.username === 'amy'));
   assert.ok(!body.includes('re_'));
