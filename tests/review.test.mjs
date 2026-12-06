@@ -7,7 +7,7 @@ import {
   referralRewardDays,
   visibleGifts,
   ownerPlanMonths,
-  OWNERPLAN_END_MONTH,
+  OWNERPLAN_MONTH_COUNT,
   LIFETIME_PACKAGE_IDS,
 } from '../public/core.js';
 
@@ -66,14 +66,17 @@ test('default referral config and gift visibility filtering', () => {
   assert.equal(mixed[0].months, 0);
 });
 
-test('owner planning is scheduled through December 2027', () => {
-  assert.equal(OWNERPLAN_END_MONTH, '2027-12');
+test('owner planning rolls forward for 12 months with no fixed end date', () => {
+  assert.equal(OWNERPLAN_MONTH_COUNT, 12);
   const m = ownerPlanMonths('2026-11-20');
+  assert.equal(m.months.length, 12);
   assert.equal(m.months[0], '2026-11');
-  assert.equal(m.months[m.months.length - 1], '2027-12');
-  assert.equal(m.last, '2027-12-31');
+  assert.equal(m.months[m.months.length - 1], '2027-10');
+  assert.equal(m.last, '2027-10-31');
   const late = ownerPlanMonths('2028-05-01');
-  assert.equal(late.months[late.months.length - 1], '2027-12');
+  assert.equal(late.months[0], '2028-05');
+  assert.equal(late.months[late.months.length - 1], '2029-04');
+  assert.equal(late.last, '2029-04-30');
 });
 
 test('marketing drafts are cleared on session changes and late responses are ignored', () => {
@@ -107,10 +110,9 @@ test('docs mention the new referral, lifetime and planning rules', () => {
     assert.match(text, /499\.95/, `${name} should mention lifetime 1-device price`);
     assert.match(text, /999\.95/, `${name} should mention lifetime 4-device price`);
   }
-  for (const [name, text] of Object.entries({ admin, readme, brief })) {
-    assert.match(text, /December 2027/i, `${name} should mention planning through December 2027`);
+  for (const [name, text] of Object.entries({ admin, readme, brief, plan })) {
+    assert.match(text, /rolling 12.month/i, `${name} should describe the rolling 12-month planning window`);
   }
-  assert.match(plan, /Dec 2027|2027-12/, 'upgrade plan should track planning through Dec 2027');
   assert.match(admin, /90 days/i, 'admin guide should mention 90-day referral reward');
   assert.match(admin, /180 days/i, 'admin guide should mention 180-day referral reward');
   assert.match(user, /2-device 1-year/i, 'user guide should mention 2-device 1-year referral tier');
