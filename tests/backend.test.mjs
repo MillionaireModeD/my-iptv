@@ -2355,13 +2355,13 @@ test('work planning: schedule for every agent, check off today only, owner-only 
   const out = await x.be.tick(); assert.ok(out !== undefined);
 });
 
-test('owner planning: owner only, months through Dec 2027, recurring blocks, day-only vs future edits, checks, 10 Resend keys a day, alerts', async () => {
+test('owner planning: owner only, rolling 12-month window, recurring blocks, day-only vs future edits, checks, 10 Resend keys a day, alerts', async () => {
   const pushes = []; const x = setup(); const tok = await adminToken(x);
   await x.call('POST', '/api/admin/team', { name: 'Sara', username: 'sara', password: 'secret12', role: 'Sales Agent', perms: ['customers_view', 'customers_edit', 'attendance', 'secrets', 'templates_edit'] }, tok);
   const st = (await x.call('POST', '/api/login', { username: 'sara', password: 'secret12' })).json.token; await signBylaws(x, st).catch(() => {});
   assert.equal((await x.call('GET', '/api/admin/ownerplan', {}, st)).status, 403, 'agents never see the owner planning');
   assert.equal((await x.call('POST', '/api/admin/ownerplan/check', { date: '2026-01-01', id: 'wake' }, st)).status, 403);
-  const g = (await x.call('GET', '/api/admin/ownerplan', {}, tok)).json; assert.ok(g.months.includes('2027-12')); assert.equal(g.last, '2027-12-31'); const T = g.today; const wd = new Date(T + 'T12:00:00Z').getUTCDay();
+  const g = (await x.call('GET', '/api/admin/ownerplan', {}, tok)).json; const T = g.today; assert.equal(g.months.length, 12); assert.equal(g.months[0], T.slice(0, 7)); const [gy, gm] = g.months[11].split('-').map(Number); assert.equal(g.last, g.months[11] + '-' + String(new Date(Date.UTC(gy, gm, 0)).getUTCDate()).padStart(2, '0')); const wd = new Date(T + 'T12:00:00Z').getUTCDay();
   const ids = g.rows[0].blocks.map((b) => b.id); assert.ok(ids.includes('wake') && ids.includes('api') && ids.includes('bank') && ids.includes('sleep'));
   assert.equal(ids.includes('muay'), wd >= 2 && wd <= 5); assert.equal(ids.includes('legs'), wd === 1); assert.equal(ids.includes('support'), wd >= 1 && wd <= 5);
   // the monthly meeting on the 29th (Feb: the 28th)
