@@ -834,15 +834,15 @@ function devicePicker() {
   const auto = qs === 'ios' || qs === 'android' || qs === 'mac' ? qs : isIOS() ? 'ios' : /android/i.test(u) ? 'android' : /Macintosh/.test(u) ? 'mac' : '';
   const cur = APP_DEV.pick || auto || 'android'; const link = location.origin + '/app';
   const tab = (k, n) => `<a data-act="app-dev" data-k="${k}" class="${cur === k ? 'on' : ''}" style="text-transform:none" tabindex="0">${esc(n)}${k === auto ? ' ✓' : ''}</a>`;
-  const REL = 'https://github.com/MillionaireModeD/my-iptv/releases/download/desktop/';
+  const REL = '/downloads/';
   const safariBox = `<div class="notice" style="text-align:left;margin-top:10px"><b>🧭 ${esc(t('apSafariT'))}</b><p class="small" style="margin:6px 0">${esc(t('apSafariTxt'))}</p>
     <div class="code" dir="ltr" style="user-select:all;word-break:break-all;font-weight:700">${esc(link)}</div>
     <button type="button" class="btn sm primary" data-act="app-copy" style="margin-top:8px">${esc(t('apCopy'))}</button>${inAppBrowser() ? `<p class="small" style="color:var(--warn,#c80);margin:8px 0 0">⚠️ ${esc(t('apInApp'))}</p>` : ''}</div>`;
-  const body = cur === 'android' ? `<a class="btn primary block" href="https://github.com/MillionaireModeD/my-iptv/releases/download/android/INTPROTO-TV.apk">${esc(t('apApkBtn'))}</a><p class="small muted" style="margin:8px 0 0">${esc(t('apApkSteps'))}</p>
+  const body = cur === 'android' ? `<a class="btn primary block" href="/downloads/android">${esc(t('apApkBtn'))}</a><p class="small muted" style="margin:8px 0 0">${esc(t('apApkSteps'))}</p>
     <div class="notice warning" style="text-align:left;margin-top:10px"><b>🛡️ ${esc(t('apAbT'))}</b><ol class="small" style="margin:6px 0 0;padding-inline-start:18px;line-height:1.55"><li>${esc(t('apAb1'))}</li><li>${esc(t('apAb2'))}</li><li>${esc(t('apAb3'))}</li></ol></div>
     <div class="notice" style="text-align:left;margin-top:10px"><b>🌐 ${esc(t('apPwaT'))}</b><p class="small" style="margin:6px 0">${esc(t('apPwa'))}</p>${installEvt ? `<button class="btn sm primary" data-act="app-install">${esc(t('apPwaBtn'))}</button>` : `<button class="btn sm" data-act="app-copy">${esc(t('apCopy'))}</button>`}</div>`
     : cur === 'ios' ? (isIOS() && !inAppBrowser() ? `<div class="notice" style="text-align:left"><b>✓ Safari</b><p style="margin:6px 0 0">📱 ${esc(t('apIosSteps'))}</p></div><details style="margin-top:8px"><summary class="small">${esc(t('apCopy'))}</summary>${safariBox}</details>` : `${safariBox}<p class="small" style="margin:10px 0 0">📱 ${esc(t('apIosSteps'))}</p>`)
-    : `<a class="btn primary block" href="${REL}INTPROTO-TV-Mac-arm64.dmg">${esc(t('apMacDl'))}</a><a class="btn block" style="margin-top:6px" href="${REL}INTPROTO-TV-Mac-x64.dmg">⬇ ${esc(t('apMacIntel'))}</a><p class="small muted" style="margin:8px 0 0">💻 ${esc(t('apMacSteps'))}</p>${safariBox}`;
+    : `<a class="btn primary block" href="${REL}mac-arm64">${esc(t('apMacDl'))}</a><a class="btn block" style="margin-top:6px" href="${REL}mac-intel">⬇ ${esc(t('apMacIntel'))}</a><p class="small muted" style="margin:8px 0 0">💻 ${esc(t('apMacSteps'))}</p>${safariBox}`;
   return `<div class="card" id="app-dev" style="text-align:left"><h3>📲 ${esc(t('apDev'))}</h3><div class="chips" style="margin-bottom:10px;flex-wrap:wrap;overflow:visible">${tab('android', t('apAndroid'))}${tab('ios', t('apIphone'))}${tab('mac', t('apMac'))}</div>${body}</div>`;
 }
 function renderAppPage() {
