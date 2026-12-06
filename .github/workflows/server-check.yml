@@ -1,29 +1,17 @@
-# Diagnostic: logos of USA channels
+# Credential-dependent server diagnostics are intentionally disabled.
+# Server credentials must be stored in GitHub Actions secrets, never committed files.
 name: IPTV server check
 on:
-  push:
-    paths: ['.github/server-check.txt']
   workflow_dispatch:
+  push:
+    paths: ['.github/workflows/server-check.yml']
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Check USA channel logos
+      - name: Explain safe credential handling
         run: |
-          set +e; read SERVER USER PASS X < .github/server-check.txt
-          curl -s -m 90 -A "IPTVSmartersPro" "$SERVER/player_api.php?username=$USER&password=$PASS&action=get_live_streams" -o live.json
-          python3 - <<'PY'
-          import json, urllib.request, collections
-          d=json.load(open('live.json'))
-          usa=[x for x in d if str(x.get('name','')).startswith('USA - CW') or 'WGN9' in str(x.get('name',''))][:12]
-          for x in usa:
-              u=(x.get('stream_icon') or '').strip(); st='-'
-              if u:
-                  try:
-                      r=urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0'}),timeout=8); st=f"{r.status} {r.headers.get('content-type')}"
-                  except Exception as e: st=str(e)[:40]
-              print('LOGO', x['name'][:28], '|', u[:70] or '(none)', '|', st)
-          icons=[(x.get('stream_icon') or '').strip() for x in d]
-          print('STATS total',len(d),'empty',sum(1 for i in icons if not i))
-          PY
+          echo "Server check skipped: no credentials are stored in the repository."
+          echo "Configure dedicated GitHub Actions secrets before enabling a credentialed health check."
