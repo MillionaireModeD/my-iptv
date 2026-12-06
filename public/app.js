@@ -1259,6 +1259,34 @@ async function aiaAction(kind) {
   if (kind === 'tomorrow') return void (await aiaSend('What are tomorrow’s schedules? Include agent Work planning and owner My planning separately.'));
   if (kind === 'workplan') return void (await aiaSend('Show today’s agent Work planning.'));
   if (kind === 'ownerplan') return void (await aiaSend('Show the owner’s My planning schedule.'));
+  if (kind === 'ibo-promo' || kind === 'weekly-promo') {
+    if (!can('marketing')) return toast('Marketing permission required.', true);
+    const session = sessionGeneration;
+    try {
+      let brief = 'Create a professional IBO Player activation and setup support promotion. No invented prices or content availability. Invite customers to contact INTPROTO-TV for verified offers.';
+      if (kind === 'weekly-promo') {
+        const now = new Date(); const friday = new Date(now); friday.setDate(now.getDate() + (5 - now.getDay() + 7) % 7);
+        const dates = [0,1,2].map(n => { const d = new Date(friday); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10).replace(/-/g,''); });
+        const leagues = ['soccer/eng.1','soccer/esp.1','soccer/fra.1','soccer/ita.1','soccer/ger.1','football/nfl','basketball/nba'];
+        const rows = await Promise.all(leagues.map(async league => {
+          const results = await Promise.all(dates.map(async date => {
+            const res = await fetch('https://site.api.espn.com/apis/site/v2/sports/'+league+'/scoreboard?dates='+date, {credentials:'omit',signal:AbortSignal.timeout(10000)});
+            if (!res.ok) throw new Error('Sports feed unavailable');
+            const data = await res.json();
+            return (data.events || []).filter(e => e.status?.type?.state === 'pre' && Date.parse(e.date)>Date.now()).map(e => e.name+' '+e.date);
+          }));
+          return results.flat().slice(0,3);
+        }));
+        const fixtures = rows.flat(); if (!fixtures.length) throw new Error('No upcoming fixtures returned; try again later.');
+        brief = ('Create a weekend sports calendar promotion using only these scheduled fixtures (UTC). Do not claim broadcast rights or availability. '+fixtures.join('; ')).slice(0,1200);
+      }
+      const draft = await api('POST','/api/admin/ai/compose-marketing',{brief,audience:'Existing subscribers',tone:'Professional and concise'});
+      if (session !== sessionGeneration) return;
+      state.admin.mktDraft = draft; state.admin.tab = 'mkt'; await renderAdmin();
+      toast('Promotion draft ready — review before sending.');
+    } catch(e) { if (session === sessionGeneration) toast(e.message,true); }
+    return;
+  }
   if (kind === 'campaign') { state.admin.tab = 'mkt'; return renderAdmin(); }
   if (kind === 'alerts') return void (await aiaSend('What are the current alerts? Give me the list from the Alerts tab.'));
   const map = { ibo: 'ibo-setup', ad: 'update-ad', resend: 'resend-create', program: 'change-program', notify: 'notify-agents' };
@@ -1279,7 +1307,7 @@ async function adminAiAssist() {
   const ready = st && st.on !== false;
   const act = (kind, label) => `<button class="btn sm" data-act="aia-act" data-action="${esc(kind)}">${esc(label)}</button>`;
   const quick = [
-    ...ready ? [act('workplan', '🗓 Agent Work planning'), act('ownerplan', '🗓 Owner My planning'), act('tomorrow', '🗓 Tomorrow · both plans'), act('alerts', '⚠ Alerts'), act('ibo', '📺 IBO Player setup'), ...(can('marketing') ? [act('campaign', '📣 Email & WhatsApp drafts')] : []), act('ad', '🏆 Update sports promo')] : [],
+    ...ready ? [act('workplan', '🗓 Agent Work planning'), act('ownerplan', '🗓 Owner My planning'), act('tomorrow', '🗓 Tomorrow · both plans'), act('alerts', '⚠ Alerts'), act('ibo', '📺 IBO Player setup'), ...(can('marketing') ? [act('campaign', '📣 Email & WhatsApp drafts'), act('ibo-promo', '📺 Create IBO promotion'), act('weekly-promo', '🏆 Create weekend sports promotion')] : []), act('ad', '🏆 Update sports promo')] : [],
     ...owner ? [act('resend', '⚙️ Create Resend API'), act('program', '💾 Change customer program'), act('notify', '📣 Notify agents')] : []
   ];
   return `<div class="card" style="max-width:760px;margin:0 auto">
