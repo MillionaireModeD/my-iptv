@@ -308,21 +308,19 @@ const LIFETIME_FIXED_PRICES = Object.freeze({ life1: 499.95, life4: 999.95 });
 export const LIFETIME_PACKAGE_TITLES = Object.freeze({ life1: 'Lifetime Standard · 1 Device', life4: 'Lifetime VIP · 4 Devices' });
 export const isLifetimePackage = (pkg) => LIFETIME_PACKAGE_IDS.includes(String(pkg?.id || pkg || '')) || pkg?.lifetime === true || pkg?.kind === 'lifetime';
 export const lifetimeFixedPrice = (pkg) => LIFETIME_FIXED_PRICES[String(pkg?.id || pkg || '')] || null;
-export const OWNERPLAN_END_MONTH = '2027-12';
+// Keep the planning view useful without an arbitrary calendar end date: show the current
+// month and the following 11 months. Recalculate from "today" whenever the view is built.
+export const OWNERPLAN_MONTH_COUNT = 12;
 export function ownerPlanMonths(today = new Date().toISOString().slice(0, 10)) {
   const month = /^\d{4}-\d{2}$/.test(String(today).slice(0, 7)) ? String(today).slice(0, 7) : new Date().toISOString().slice(0, 7);
-  const [ey, em] = OWNERPLAN_END_MONTH.split('-').map(Number);
-  const end = new Date(Date.UTC(ey, em - 1, 1));
+  const [year, monthNumber] = month.split('-').map(Number);
   const months = [];
-  let cur = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1));
-  if (cur > end) cur = new Date(Date.UTC(ey, em - 1, 1));
-  while (cur <= end) {
-    months.push(cur.toISOString().slice(0, 7));
-    cur = new Date(Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth() + 1, 1));
+  for (let i = 0; i < OWNERPLAN_MONTH_COUNT; i++) {
+    months.push(new Date(Date.UTC(year, monthNumber - 1 + i, 1)).toISOString().slice(0, 7));
   }
-  if (!months.length) months.push(month);
-  const lastMonth = months[months.length - 1], [ly, lm] = lastMonth.split('-').map(Number);
-  return { months, first: months[0] + '-01', last: lastMonth + '-' + String(new Date(Date.UTC(ly, lm, 0)).getUTCDate()).padStart(2, '0') };
+  const lastMonth = months[months.length - 1], [lastYear, lastMonthNumber] = lastMonth.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(lastYear, lastMonthNumber, 0)).getUTCDate();
+  return { months, first: months[0] + '-01', last: lastMonth + '-' + String(lastDay).padStart(2, '0') };
 }
 // Resellers may only see discounts: free-month gifts are stripped even if an old setting still contains them.
 export function visibleGifts(s, kind = 'customer') {
