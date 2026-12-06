@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 
-def appUrl = project.findProperty('appUrl') ?: 'https://my-iptv.mrkhalil-ben-salah.workers.dev'
+def appUrl = project.findProperty('appUrl') ?: 'https://intproto-tv.store'
 def vCode = (project.findProperty('versionCode') ?: '1').toInteger()
 
 android {
