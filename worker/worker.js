@@ -51,6 +51,27 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     if (!backend) backend = createBackend({ store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
 
+    // Same-domain app downloads: keep the browser on intproto-tv.store and stream release files as attachments.
+    const downloads = {
+      '/downloads/android': { path: '/apk/INTPROTO-TV.apk', local: true, filename: 'INTPROTO-TV.apk' },
+      '/downloads/windows': { url: 'https://github.com/MillionaireModeD/my-iptv/releases/download/desktop/INTPROTO-TV-Windows-Setup.exe', filename: 'INTPROTO-TV-Windows-Setup.exe' },
+      '/downloads/mac-arm64': { url: 'https://github.com/MillionaireModeD/my-iptv/releases/download/desktop/INTPROTO-TV-Mac-arm64.dmg', filename: 'INTPROTO-TV-Mac-arm64.dmg' },
+      '/downloads/mac-intel': { url: 'https://github.com/MillionaireModeD/my-iptv/releases/download/desktop/INTPROTO-TV-Mac-x64.dmg', filename: 'INTPROTO-TV-Mac-x64.dmg' },
+    };
+    const download = downloads[url.pathname];
+    if (download && ['GET', 'HEAD'].includes(request.method)) {
+      const upstream = download.local
+        ? await env.ASSETS.fetch(new Request(url.origin + download.path, { method: request.method }))
+        : await fetch(download.url, { method: request.method, redirect: 'follow' });
+      if (!upstream.ok) return new Response('Download is temporarily unavailable. Please try again later.', { status: upstream.status === 404 ? 404 : 502, headers: { 'cache-control': 'no-store' } });
+      const headers = new Headers(upstream.headers);
+      headers.set('content-disposition', 'attachment; filename="' + download.filename + '"');
+      headers.set('content-type', 'application/octet-stream');
+      headers.set('cache-control', 'private, no-store');
+      headers.delete('location');
+      return new Response(request.method === 'HEAD' ? null : upstream.body, { status: 200, headers });
+    }
+
     if (url.pathname.startsWith('/api/')) {
       let body = {};
       if (url.pathname === '/api/stripe/webhook') {

@@ -90,8 +90,8 @@ const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.
 const isMac = /Macintosh/.test(ua) && !isIOS;
 const isWin = /Windows/.test(ua);
 const me = isTV ? 'tv' : isAndroid ? 'android' : isIOS ? 'ios' : isMac ? 'mac' : isWin ? 'win' : '';
-const apkUrl = 'https://github.com/MillionaireModeD/my-iptv/releases/download/android/INTPROTO-TV.apk';
-const REL = 'https://github.com/MillionaireModeD/my-iptv/releases/download/desktop/';
+const apkUrl = '/downloads/android';
+const REL = '/downloads/';
 const tvShort = location.host + '/tv';
 let deferred = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; render(); });
@@ -111,8 +111,8 @@ function render() {
     card('android', '🤖', L.android, L.aSteps.concat([L.ab]), apkBtn + installBtn),
     card('tv', '📺', L.androidTV, L.tvSteps, apkBtn),
     card('ios', '📱', L.iphone, L.iSteps, `<button class="btn primary block" onclick="copyLink()">📋 ${L.copySafari}</button><p class="small" style="margin:6px 0 0"><span class="code-url">${location.origin}/app</span></p>`),
-    card('win', '🪟', L.windows, L.wSteps2, `<a class="btn primary block" href="${REL}INTPROTO-TV-Windows-Setup.exe">${L.winDl}</a>`),
-    card('mac', '💻', L.mac, L.mSteps2, `<a class="btn primary block" href="${REL}INTPROTO-TV-Mac-arm64.dmg">${L.macDl} · Apple M1–M4</a><a class="btn block" style="margin-top:8px" href="${REL}INTPROTO-TV-Mac-x64.dmg">${L.macDl} · Intel</a><button class="btn block" style="margin-top:8px" onclick="copyLink()">📋 ${L.copySafari}</button><p class="small muted" style="margin:6px 0 0">${L.safMac} · <span class="code-url">${location.origin}/app</span></p>`),
+    card('win', '🪟', L.windows, L.wSteps2, `<a class="btn primary block" href="${REL}windows">${L.winDl}</a>`),
+    card('mac', '💻', L.mac, L.mSteps2, `<a class="btn primary block" href="${REL}mac-arm64">${L.macDl} · Apple M1–M4</a><a class="btn block" style="margin-top:8px" href="${REL}mac-intel">${L.macDl} · Intel</a><button class="btn block" style="margin-top:8px" onclick="copyLink()">📋 ${L.copySafari}</button><p class="small muted" style="margin:6px 0 0">${L.safMac} · <span class="code-url">${location.origin}/app</span></p>`),
   ].join('');
 }
 document.addEventListener('click', (e) => { const a = e.target.closest('[data-l]'); if (a) { lang = a.dataset.l; localStorage.setItem('tvp_lang', lang); render(); } });
