@@ -90,15 +90,13 @@ const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.
 const isMac = /Macintosh/.test(ua) && !isIOS;
 const isWin = /Windows/.test(ua);
 const me = isTV ? 'tv' : isAndroid ? 'android' : isIOS ? 'ios' : isMac ? 'mac' : isWin ? 'win' : '';
-const apkUrl = 'apk/INTPROTO-TV.apk';
-const REL = 'https://github.com/khalil203/my-iptv/releases/download/desktop/';
+const apkUrl = 'https://github.com/MillionaireModeD/my-iptv/releases/download/android/INTPROTO-TV.apk';
+const REL = 'https://github.com/MillionaireModeD/my-iptv/releases/download/desktop/';
 const tvShort = location.host + '/tv';
 let deferred = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; render(); });
 window.copyLink = async () => { const l = location.origin + '/app'; try { await navigator.clipboard.writeText(l); } catch { prompt('Copy:', l); return; } alert(({ ...T.en, ...(T[lang] || {}) }).copied); };
 window.installApp = async () => { if (deferred) { deferred.prompt(); await deferred.userChoice; deferred = null; render(); } else alert((T[lang] || T.en).wSteps[1].replace(/<[^>]+>/g, '')); };
-let apkOk = null;
-fetch(apkUrl, { method: 'HEAD' }).then((r) => { apkOk = r.ok; render(); }).catch(() => { apkOk = false; render(); });
 function render() {
   const L = { ...T.en, ...(T[lang] || {}) }; // any saved language (de, es, it, th…) falls back to English instead of a blank page
   document.documentElement.lang = T[lang] ? lang : 'en'; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -106,7 +104,7 @@ function render() {
   document.getElementById('auto').textContent = L.auto;
   document.getElementById('back').textContent = L.back;
   document.getElementById('langs').innerHTML = [['en', '🇬🇧 English'], ['fr', '🇫🇷 Français'], ['de', '🇩🇪 Deutsch'], ['es', '🇪🇸 Español'], ['it', '🇮🇹 Italiano']].map(([k, n]) => `<a class="${k === lang ? 'on' : ''}" data-l="${k}" tabindex="0">${n}</a>`).join(' · ');
-  const apkBtn = apkOk === false ? `<a class="btn primary block" href="https://github.com/khalil203/my-iptv/releases/latest">${L.apk}</a>` : `<a class="btn primary block" href="${apkUrl}" download>${L.apk}</a>`;
+  const apkBtn = `<a class="btn primary block" href="${apkUrl}">${L.apk}</a>`;
   const installBtn = `<button class="btn block" onclick="installApp()" style="margin-top:8px">${L.install}</button>`;
   const card = (id, ic, title, steps, btns) => `<div id="${id}" class="plat ${me === id ? 'me' : ''}" style="order:${me === id ? 0 : 1}"><h3><span class="ic">${ic}</span>${title}${me === id ? `<span class="badge-me">${L.you}</span>` : ''}</h3>${btns}<ol>${steps.map((s) => `<li>${s.replace('{tv}', tvShort)}</li>`).join('')}</ol></div>`;
   document.getElementById('plats').innerHTML = [
