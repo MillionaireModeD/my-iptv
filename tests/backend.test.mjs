@@ -2606,9 +2606,9 @@ test('AI assistant: panel answers questions, the owner can configure and run act
   assert.match(bothLoginMethods.json.answer, /Smarters Pro commonly offers Xtream Codes API and a separate M3U playlist login/);
   assert.doesNotMatch(bothLoginMethods.json.answer, /Agent Work planning|Owner’s My planning/);
   const ownerOnly = await x.call('POST', '/api/admin/ai/ask', { question: 'Show the owner’s My planning schedule.' }, tok);
-  assert.match(ownerOnly.json.answer, /private/i); assert.doesNotMatch(ownerOnly.json.answer, /OWNER_TODAY_EDITED|OWNER_TODAY_ADDED|OWNER_API_BLOCK_SHOULD_NOT_LEAK|PRIVATE_NOTE_SHOULD_NOT_LEAK|APIKEY_RECORD_SHOULD_NOT_LEAK|CHECKOFF_SHOULD_NOT_LEAK/);
+  assert.match(ownerOnly.json.answer, /OWNER_TODAY_EDITED/); assert.match(ownerOnly.json.answer, /OWNER_TODAY_ADDED/); assert.doesNotMatch(ownerOnly.json.answer, /OWNER_API_BLOCK_SHOULD_NOT_LEAK|PRIVATE_NOTE_SHOULD_NOT_LEAK|APIKEY_RECORD_SHOULD_NOT_LEAK|CHECKOFF_SHOULD_NOT_LEAK/);
   const ownerTomorrowPlan = await x.call('POST', '/api/admin/ai/ask', { question: 'Show the owner’s My planning for tomorrow.' }, tok);
-  assert.match(ownerTomorrowPlan.json.answer, /private/i); assert.doesNotMatch(ownerTomorrowPlan.json.answer, /OWNER_TOMORROW_ADDED|OWNER_TODAY_ADDED|OWNER_API_BLOCK_SHOULD_NOT_LEAK/);
+  assert.match(ownerTomorrowPlan.json.answer, /OWNER_TOMORROW_ADDED/); assert.doesNotMatch(ownerTomorrowPlan.json.answer, /OWNER_TODAY_ADDED|OWNER_API_BLOCK_SHOULD_NOT_LEAK/);
   const q2 = await x.call('POST', '/api/admin/ai/ask', { question: "What are tomorrow's tasks?" }, tok);
   assert.equal(q2.json.source, 'panel'); assert.match(q2.json.answer, /Tomorrow/);
   const q3 = await x.call('POST', '/api/admin/ai/ask', { question: "What is tomorrow's agent work plan?" }, tok);
