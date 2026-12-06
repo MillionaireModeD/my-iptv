@@ -2,15 +2,11 @@ name = "my-iptv"
 main = "worker/worker.js"
 compatibility_date = "2025-06-01"
 
-# Keep the workers.dev address on: the installed apps open it. Without this line,
-# adding routes below switches it off and the apps show "There is nothing here yet".
+# Keep the workers.dev address enabled for installed apps.
 workers_dev = true
 
-# Your own domain (its DNS is on Cloudflare; records stay "Proxied")
-routes = [
-  { pattern = "intproto-tv.store/*", zone_name = "intproto-tv.store" },
-  { pattern = "www.intproto-tv.store/*", zone_name = "intproto-tv.store" }
-]
+# Custom domain routes are already configured in Cloudflare and are managed there.
+# Do not declare routes here: the deploy token is intentionally scoped without route-write permission.
 
 [assets]
 directory = "./public"
@@ -19,7 +15,7 @@ run_worker_first = true
 
 [[kv_namespaces]]
 binding = "DB"
-id = "PASTE_YOUR_KV_NAMESPACE_ID_HERE"
+id = "d0b8c603adc14a83b3ca41dad7eaef97"
 
 [triggers]
 crons = ["0 2 * * *", "*/15 * * * *", "*/5 * * * *"]
