@@ -1542,9 +1542,10 @@ const brandImg = (n, alt) => `<img class="brand-ic" src="https://cdn.jsdelivr.ne
 const waBtn = (act, id, extra = '', title = 'Send a WhatsApp message') => `<button class="btn sm brand-btn wa" data-act="${act}" data-id="${id}" ${extra} title="${title}" aria-label="${title}">${brandImg('whatsapp', 'WA')}</button>`;
 const tgBtn = (act, id, extra = '', title = 'Send a Telegram message') => `<button class="btn sm brand-btn tg" data-act="${act}" data-id="${id}" ${extra} title="${title}" aria-label="${title}">${brandImg('telegram', 'TG')}</button>`;
 // The ✓ Sent marks: set automatically when you send (or by tapping), cleared after 24 hours. "No WhatsApp / No Telegram" marks stay until you remove them.
+const contactUnavailable = (o, k) => k === 'email' ? (o.emailBad ? 'Email bounced / paused' : !o.email && !o.email2 ? 'No email address' : '') : k === 'whatsapp' ? ((o.contact || {}).noWhatsapp || (!o.whatsapp && !o.phone) ? 'Has no WhatsApp' : '') : ((o.contact || {}).noTelegram ? 'Has no Telegram' : '');
 const sentChips = (o, act) => {
   const ct = o.contact || {};
-  const chip = (k, label) => { const no = k !== 'email' && ct['no' + k[0].toUpperCase() + k.slice(1)]; const on = !no && contactedRecently(ct[k]); return `<button class="sent-chip ${no ? 'no' : on ? 'on' : ''}" data-act="${act}" data-id="${o.id}" data-k="${k}" title="${no ? 'Has no ' + label : on ? label + ' sent ' + fmtDT(ct[k]) + ' · clears after 24h' : label + ' not sent today'}">${label} ${no ? '✕' : on ? '✓' : '·'}</button>`; };
+  const chip = (k, label) => { const no = contactUnavailable(o, k); const on = !no && contactedRecently(ct[k]); return `<button class="sent-chip ${no ? 'no' : on ? 'on' : ''}" data-act="${act}" data-id="${o.id}" data-k="${k}" title="${no ? esc(no + ' · does not reset') : on ? label + ' sent ' + fmtDT(ct[k]) + ' · clears after 24h' : label + ' not sent today'}">${label} ${no ? '✕' : on ? '✓' : '·'}</button>`; };
   return `<span class="sent-chips">${chip('email', 'Email')}${chip('whatsapp', 'WhatsApp')}${chip('telegram', 'Telegram')}</span>`;
 };
 async function custRefresh() { try { state.admin.customers = await api('GET', '/api/admin/customers'); const el = $('#cust-list'); if (el) el.innerHTML = customerListHtml(); } catch {} }
@@ -3136,9 +3137,9 @@ const actions = {
   'contact-menu': (el) => {
     const c = state.admin.customers.find((x) => x.id === el.dataset.id); if (!c) return; const k = el.dataset.k; const ct = c.contact || {};
     const name = { email: 'Email', whatsapp: 'WhatsApp', telegram: 'Telegram' }[k]; const noK = k === 'email' ? '' : 'no' + k[0].toUpperCase() + k.slice(1);
-    const on = contactedRecently(ct[k]);
-    modal(`${name} · ${esc(c.name)}`, `<p class="small muted" style="margin-top:0">${on ? `Marked sent ${fmtDT(ct[k])}. It clears by itself 24 hours later.` : 'Not marked as sent in the last 24 hours. Sending from the app marks it by itself.'}</p>
-      <div class="row" style="gap:8px">${on ? `<button class="btn" data-act="contact-set" data-id="${c.id}" data-k="${k}" data-v="0">Clear ✓</button>` : `<button class="btn primary" data-act="contact-set" data-id="${c.id}" data-k="${k}" data-v="1">✓ Mark as sent</button>`}
+    const unavailable = contactUnavailable(c, k); const on = !unavailable && contactedRecently(ct[k]);
+    modal(`${name} · ${esc(c.name)}`, `<p class="small muted" style="margin-top:0">${unavailable ? esc(unavailable + ' · stays marked until corrected.') : on ? `Marked sent ${fmtDT(ct[k])}. It clears by itself 24 hours later.` : 'Not marked as sent in the last 24 hours. Sending from the app marks it by itself.'}</p>
+      <div class="row" style="gap:8px">${unavailable ? '' : on ? `<button class="btn" data-act="contact-set" data-id="${c.id}" data-k="${k}" data-v="0">Clear ✓</button>` : `<button class="btn primary" data-act="contact-set" data-id="${c.id}" data-k="${k}" data-v="1">✓ Mark as sent</button>`}
       ${noK ? `<button class="btn ${ct[noK] ? '' : 'danger'}" data-act="contact-set" data-id="${c.id}" data-k="${noK}" data-v="${ct[noK] ? 0 : 1}">${ct[noK] ? `✓ They have ${name} after all` : `✕ Has no ${name}`}</button>` : ''}</div>`);
   },
   'contact-set': async (el) => {
@@ -4741,7 +4742,7 @@ const ALERT_DEFS = [
   ['expiring', '📅', 'Subscriptions ending soon', (c, a) => !c.isTrial && c.state !== 'expired' && c.status !== 'disabled' && c.daysLeft <= a.expiringDays, (a) => `Paid subscriptions ending within ${a.expiringDays} days.`],
   ['expired', '⛔', 'Expired, not renewed', (c, a) => !c.isTrial && c.state === 'expired' && c.daysLeft >= -a.expiredDays, (a) => `Subscriptions that ended in the last ${a.expiredDays} days.`],
   ['trialEnded', '🎁', 'Trials that ended', (c, a) => c.isTrial && c.state === 'expired' && c.daysLeft >= -a.expiredDays, (a) => `Free trials that ended in the last ${a.expiredDays} days without buying.`],
-  ['notMessaged', '💬', 'Not contacted on WhatsApp yet', (c, a) => !c.waSentAt && (c.whatsapp || c.phone) && c.status !== 'disabled' && (c.state === 'expired' ? c.daysLeft >= -a.expiredDays : c.isTrial || c.daysLeft <= a.expiringDays), () => 'Ending or ended, has a number, and no WhatsApp message was sent from the app.'],
+  ['notMessaged', '💬', 'Not contacted on WhatsApp yet', (c, a) => !c.waSentAt && !c.contact?.noWhatsapp && (c.whatsapp || c.phone) && c.status !== 'disabled' && (c.state === 'expired' ? c.daysLeft >= -a.expiredDays : c.isTrial || c.daysLeft <= a.expiringDays), () => 'Ending or ended, has a number, and no WhatsApp message was sent from the app.'],
   ['bounced', '✉️', 'Email bounced', (c) => !!c.emailBad, () => 'Emails to these customers are paused. Correct the address.'],
   ['noEmail', '📭', 'No email address', (c) => !c.email, () => 'These customers cannot receive login, reminder or offer emails.'],
   ['noContact', '🚫', 'No way to contact', (c) => !c.email && !c.phone && !c.whatsapp, () => 'No email and no phone number on file.'],
