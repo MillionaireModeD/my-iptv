@@ -2,7 +2,7 @@
 // and lets it talk to the IPTV server directly from this computer.
 const { app, BrowserWindow, ipcMain, shell, session } = require('electron');
 const path = require('path');
-const APP_URL = process.env.INTPROTO_URL || 'https://my-iptv.mrkhalil-ben-salah.workers.dev';
+const APP_URL = process.env.INTPROTO_URL || 'https://my-iptv.mollanizar1m.workers.dev';
 const APP_HOST = new URL(APP_URL).host;
 let ua = 'IPTVSmartersPro';
 
@@ -10,7 +10,7 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1280, height: 800, minWidth: 380, minHeight: 600, backgroundColor: '#060a12', title: 'INTPROTO-TV',
     icon: path.join(__dirname, 'icon.png'), autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, webSecurity: false, allowRunningInsecureContent: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false },
   });
   // Streams from the IPTV server: send the player identity the server expects.
   session.defaultSession.webRequest.onBeforeSendHeaders((details, cb) => {
