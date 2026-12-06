@@ -5020,11 +5020,13 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           if (from < first) from = first; if (to > last) to = last; if (to < from) to = from; if ((new Date(to) - new Date(from)) / DAYMS > 41) to = addD(from, 41);
           const rows = await dayRows(from, to); const wk0 = addD(today, -((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7));
           const todayRows = from <= today && today <= to ? rows.filter((r) => r.date === today) : await dayRows(today, today);
-          const all = await dayRows(first, last); const pick = (a, b) => all.filter((r) => r.date >= a && r.date <= b);
+          const all = await dayRows(first, today); const weekRows = await dayRows(wk0 < first ? first : wk0, addD(wk0, 6) > last ? last : addD(wk0, 6));
+          const statMonths = [...new Set([today.slice(0, 7), from.slice(0, 7), to.slice(0, 7), ...(months.includes(query.month) ? [query.month] : [])])];
+          const monthStats = {}; for (const m of statMonths) monthStats[m] = statsOf(await dayRows(m + '-01', lastDay(m)));
           const apiDays = {}; for (const r of rows) { const e = (await getApi(r.date.slice(0, 7)))[r.date] || []; if (e.length) apiDays[r.date] = e; }
           return ok({ today, since: P.since, nowMin: L.min, tz, months, first, last, from, to, rows, notify: P.notify, apiDaily: P.apiDaily,
             blocks: P.blocks.map((b) => ({ id: b.id, v: opVer(b, to) || b.v[b.v.length - 1] })),
-            stats: { today: statsOf(todayRows), week: statsOf(pick(wk0, addD(wk0, 6))), range: statsOf(rows), months: Object.fromEntries(months.map((m) => [m, statsOf(pick(m + '-01', lastDay(m)))])), all: statsOf(all) }, api: apiDays,
+            stats: { today: statsOf(todayRows), week: statsOf(weekRows), range: statsOf(rows), months: monthStats, all: statsOf(all) }, api: apiDays,
             holidaysCustom: ({ ...HOLIDAY_REMIND_DEF, ...(s.holidayRemind || {}) }).custom });
         }
         if (R('POST', '/api/admin/ownerplan/check')) { const d = String(body.date || ''); if (!ISO.test(d) || d > today || d < first) return err(400, 'You can check off today or an earlier day of this planning.');
