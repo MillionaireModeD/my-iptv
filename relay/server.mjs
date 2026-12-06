@@ -42,13 +42,24 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 
 function get(url, headers, hops = 0, timeout = 20000) {
   return new Promise((resolve, reject) => {
-    const lib = url.startsWith('https:') ? https : http;
-    const req = lib.get(url, { headers, timeout }, (res) => {
-      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && hops < 6) {
+    let parsed;
+    try { parsed = new URL(url); } catch { return reject(new Error('invalid upstream URL')); }
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || !publicHost(parsed.hostname)) {
+      return reject(new Error('blocked upstream destination'));
+    }
+    const lib = parsed.protocol === 'https:' ? https : http;
+    const req = lib.get(parsed.href, { headers, timeout }, (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
         res.resume();
-        return resolve(get(new URL(res.headers.location, url).href, headers, hops + 1, timeout));
+        if (hops >= 5) return reject(new Error('too many redirects'));
+        let dest;
+        try { dest = new URL(res.headers.location, parsed); } catch { return reject(new Error('invalid redirect URL')); }
+        if (!['http:', 'https:'].includes(dest.protocol) || dest.username || dest.password || !publicHost(dest.hostname)) {
+          return reject(new Error('blocked redirect destination'));
+        }
+        return resolve(get(dest.href, headers, hops + 1, timeout));
       }
-      res.finalUrl = url;
+      res.finalUrl = parsed.href;
       resolve(res);
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));

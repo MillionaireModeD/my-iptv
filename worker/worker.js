@@ -140,16 +140,39 @@ async function proxy(request, url) {
 // Channel logos & posters: many are on http:// (blocked in secure pages). Load them here and cache for a week.
 async function image(request, url) {
   const target = url.searchParams.get('u') || '';
-  if (!/^https?:\/\//.test(target)) return new Response('bad url', { status: 400 });
+  let initial;
+  try { initial = new URL(target); } catch { return new Response('bad url', { status: 400 }); }
+  if (!/^https?:$/.test(initial.protocol) || initial.username || initial.password || !publicHost(initial.hostname)) {
+    return new Response('bad url', { status: 400 });
+  }
   const s = await backend.getSettings();
   if (!(await verifyProxyToken(s.security.proxySecret, url.searchParams.get('t')))) return new Response('Forbidden', { status: 403 });
   const cache = caches.default;
-  const key = new Request('https://img-cache.local/' + encodeURIComponent(target));
+  const key = new Request('https://img-cache.local/' + encodeURIComponent(initial.href));
   let res = await cache.match(key);
   if (res) return res;
-  let up;
-  try { up = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0' }, cf: { cacheTtl: 604800, cacheEverything: true } }); }
-  catch { return new Response('', { status: 502 }); }
+  let next = initial, up;
+  for (let hop = 0; hop <= 4; hop++) {
+    try {
+      up = await fetch(next.href, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        redirect: 'manual',
+        cf: { cacheTtl: 604800, cacheEverything: true },
+      });
+    } catch { return new Response('', { status: 502 }); }
+    const location = up.headers.get('location');
+    if (up.status >= 300 && up.status < 400 && location) {
+      if (hop === 4) return new Response('too many redirects', { status: 502 });
+      let dest;
+      try { dest = new URL(location, next); } catch { return new Response('bad redirect', { status: 400 }); }
+      if (!/^https?:$/.test(dest.protocol) || dest.username || dest.password || !publicHost(dest.hostname)) {
+        return new Response('bad redirect', { status: 400 });
+      }
+      next = dest;
+      continue;
+    }
+    break;
+  }
   const ct = up.headers.get('content-type') || '';
   if (!up.ok || !/^image\//.test(ct)) return new Response('', { status: 404, headers: { 'x-upstream-status': String(up.status) } });
   res = new Response(up.body, { headers: { 'content-type': ct, 'cache-control': 'public, max-age=604800', 'Access-Control-Allow-Origin': '*' } });
