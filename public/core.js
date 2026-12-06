@@ -308,14 +308,17 @@ const LIFETIME_FIXED_PRICES = Object.freeze({ life1: 499.95, life4: 999.95 });
 export const LIFETIME_PACKAGE_TITLES = Object.freeze({ life1: 'Lifetime Standard · 1 Device', life4: 'Lifetime VIP · 4 Devices' });
 export const isLifetimePackage = (pkg) => LIFETIME_PACKAGE_IDS.includes(String(pkg?.id || pkg || '')) || pkg?.lifetime === true || pkg?.kind === 'lifetime';
 export const lifetimeFixedPrice = (pkg) => LIFETIME_FIXED_PRICES[String(pkg?.id || pkg || '')] || null;
-// Rolling 70-year owner planning horizon, including the current month and its 70-year anniversary.
-export const OWNERPLAN_MONTH_COUNT = 70 * 12 + 1;
+// Fixed owner planning end month, inclusive.
+export const OWNERPLAN_END_MONTH = '2075-12';
 export function ownerPlanMonths(today = new Date().toISOString().slice(0, 10)) {
   const month = /^\d{4}-\d{2}$/.test(String(today).slice(0, 7)) ? String(today).slice(0, 7) : new Date().toISOString().slice(0, 7);
   const [year, monthNumber] = month.split('-').map(Number);
   const months = [];
-  for (let i = 0; i < OWNERPLAN_MONTH_COUNT; i++) {
-    months.push(new Date(Date.UTC(year, monthNumber - 1 + i, 1)).toISOString().slice(0, 7));
+  const end = Date.UTC(2075, 11, 1);
+  for (let cur = Math.min(Date.UTC(year, monthNumber - 1, 1), end); cur <= end;) {
+    const d = new Date(cur);
+    months.push(d.toISOString().slice(0, 7));
+    cur = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
   }
   const lastMonth = months[months.length - 1], [lastYear, lastMonthNumber] = lastMonth.split('-').map(Number);
   const lastDay = new Date(Date.UTC(lastYear, lastMonthNumber, 0)).getUTCDate();
@@ -2824,7 +2827,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
   const AGENT_PAGE = { tickets: '/intprototv?tab=support', trials: '/intprototv?tab=trialq', receipts: '/intprototv?tab=receipts' }; // where a tap on the notification opens
   async function pushAgents(s, kind, note) { const cfg = notifyCfg(s); if (cfg[kind] === false) return; try { await pushTo(s, await agentIds(kind === 'plan' ? '*' : 'customers_view'), { ...note, kind, url: note.url || AGENT_PAGE[kind] || '/intprototv' }); } catch {} }
   const OWNERPLAN_SYNC_MARKER = 'ownerplan-sync-2027-notified';
-  const OWNERPLAN_SYNC_NOTE = { title: '🗓️ My planning updated', body: 'The Owner My planning schedule now runs through December 2027 and is visible in your panel. Open Work planning to see the synced overview.', url: '/intprototv?tab=workplan', tag: 'ownerplan-2027' };
+  const OWNERPLAN_SYNC_NOTE = { title: '🗓️ My planning updated', body: 'The Owner My planning schedule now runs through December 2075 and is visible in your panel. Open Work planning to see the synced overview.', url: '/intprototv?tab=workplan', tag: 'ownerplan-2027' };
   // One notice per install: sent by tick() when the update is live, and repeatable only by explicit owner request.
   async function notifyOwnerPlanSync(s, force = false) {
     if (!force && await store.get(OWNERPLAN_SYNC_MARKER)) return { sent: 0, already: true };
@@ -5082,7 +5085,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         if (R('POST', '/api/admin/ownerplan/holiday')) { const hr = { ...HOLIDAY_REMIND_DEF, ...(s.holidayRemind || {}) }; hr.custom = [...(hr.custom || [])];
           if (body.remove) hr.custom = hr.custom.filter((c) => c.id !== String(body.remove)); else { const date = String(body.date || ''); const name = cleanText(body.name, 80); if (!ISO.test(date) || !name) return err(400, 'Give the date and the name of the holiday.'); hr.custom.push({ id: uid(5), name, date, kind: 'evergreen', region: 'Own', tip: cleanText(body.tip, 200) }); }
           await saveSettings({ ...s, holidayRemind: hr }); return ok(hr.custom); }
-        if (R('POST', '/api/admin/ownerplan/notify-agents')) { const r = await notifyOwnerPlanSync(s, true); await log('owner', `Owner planning: ${actorName} re-sent the December 2027 sync notice to agents`); return ok({ ok: true, sent: r.sent }); }
+        if (R('POST', '/api/admin/ownerplan/notify-agents')) { const r = await notifyOwnerPlanSync(s, true); await log('owner', `Owner planning: ${actorName} re-sent the December 2075 sync notice to agents`); return ok({ ok: true, sent: r.sent }); }
         return err(404, 'Not found');
       }
       if (path.startsWith('/api/admin/workplan')) {
