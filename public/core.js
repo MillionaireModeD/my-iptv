@@ -2146,9 +2146,16 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
   }
   async function ensureRefCodes(list) {
     let changed = false;
+    const counts = new Map();
+    for (const c of list) { const code = normRefCode(c.refCode); counts.set(code, (counts.get(code) || 0) + 1); }
+    const used = new Set(counts.keys());
     for (const c of list) {
       const code = normRefCode(c.refCode);
-      if (!validRefCode(code) || list.some((x) => x !== c && normRefCode(x.refCode) === code)) { c.refCode = newRefCode(list); changed = true; }
+      if (!validRefCode(code) || counts.get(code) > 1) {
+        let next;
+        do { next = Array.from(crypto.getRandomValues(new Uint8Array(7)), b => REFERRAL_ALPHABET[b % REFERRAL_ALPHABET.length]).join(''); } while (used.has(next));
+        used.add(next); counts.set(code, counts.get(code) - 1); c.refCode = next; changed = true;
+      }
     }
     if (changed) await saveCustomers(list);
     return changed;
