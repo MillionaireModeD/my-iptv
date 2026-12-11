@@ -2211,7 +2211,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
     const prior = Array.isArray(referrer.referralAwards) ? referrer.referralAwards : Array.isArray(referrer.refAwards) ? referrer.refAwards : [];
     if (prior.some((a) => String(a?.referredId || '') === buyer.id && String(a?.pkgId || '') === pid)) return { ok: false, reason: 'already' };
     const r = await grantReferralDays(s, list, referrer, days, { ...meta, referredId: buyer.id, pkgId: meta.pkgId || pid, note: 'Referral · ' + pid });
-    if (r.ok) await store.put(k, Date.now(), 500 * 86400);
+    if (r.ok) await store.put(k, Date.now(), 365 * 86400);
     return r;
   }
   // ---------- resellers: dedicated profiles (RSL ids) with their own order history ----------
@@ -2885,7 +2885,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         const title = kind === 'pre' ? `⏰ In ${n.pre} min · ${b.icon} ${b.title}` : kind === 'start' ? `${b.icon} Now · ${b.title}` : `⏳ Not checked off · ${b.title}`;
         const body = kind === 'late' ? `${b.start}–${b.end} ended. Check it off in My planning.` : `${b.start}–${b.end}${b.api ? ' · today: 10 Resend keys + domains' : ''}${b.note ? ' · ' + b.note : ''}`;
         if (n.push !== false && per.push !== false) await pushOwner(s, { title, body, url: '/intprototv?tab=ownerplan', tag: 'op-' + b.id });
-        if (n.tg && per.tg && tgOn(s) && s.telegram.adminChat) await tgSend(s, s.telegram.adminChat, `${title}\n${body}`).catch(() => {});
+        if (n.tg && per.tg !== false && tgOn(s) && s.telegram.adminChat) await tgSend(s, s.telegram.adminChat, `${title}\n${body}`).catch(() => {});
         out.sent++; }
     }
     return out;
@@ -5013,7 +5013,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           if (await store.get(marker) || alreadyAwarded) return err(409, 'This referral reward was already granted.');
           const r = await grantReferralDays(s, list, referrer, days, { by: actorName, referredId: referred.id, pkgId, note: 'Referral · ' + pkgId });
           if (!r.ok) return err(400, r.reason === 'limit' ? 'This customer has reached the free-day limit.' : 'Reward could not be granted.');
-          await store.put(marker, Date.now(), 500 * 86400);
+          await store.put(marker, Date.now(), 365 * 86400);
           await log('referral', `${actorName} granted ${r.days} referral days to ${referrer.username || referrer.id} for ${referred.username || referred.id}`);
           return ok({ ok: true, days: r.days, expiresAt: r.expiresAt, code: publicRefCode(referrer) });
         }
@@ -5084,7 +5084,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         }
         if (R('POST', '/api/admin/ownerplan/check')) { const d = String(body.date || ''); if (!ISO.test(d) || d > today || d < first) return err(400, 'You can check off today or an earlier day of this planning.');
           if (!opDay(P, d, ovAll[d]).some((b) => b.id === body.id)) return err(400, 'Unknown activity.');
-          const m = d.slice(0, 7); const c = await getChk(m); c[d] = c[d] || {}; if (body.done === false) delete c[d][body.id]; else c[d][body.id] = Date.now(); await store.put('ownerchk:' + m, c, 500 * 86400); return ok({ done: body.done !== false }); }
+          const m = d.slice(0, 7); const c = await getChk(m); c[d] = c[d] || {}; if (body.done === false) delete c[d][body.id]; else c[d][body.id] = Date.now(); await store.put('ownerchk:' + m, c, 365 * 86400); return ok({ done: body.done !== false }); }
         if (R('POST', '/api/admin/ownerplan/block')) { // add · edit · delete · duplicate, for this day only or this day and all future weeks/months
           const op = body.op; const d = String(body.date || ''); if (!ISO.test(d) || d < first || d > last) return err(400, 'Pick a day of the planning (this month and the next 3).');
           const future = body.scope === 'future'; const ov = (ovAll[d] ||= {}); ov.add ||= []; ov.del ||= []; ov.edit ||= {};
@@ -5121,13 +5121,13 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
             await saveAccounts(accs); await accountsToRows(s); e.accId = acc.id; e.hint = 're_••••' + key.slice(-4); if (e.status === 'todo') e.status = 'created';
             await log('security', `Daily key routine: Resend key for ${dom || d} saved (Accounts & API keys) by ${actorName}`); }
           else if (e.accId && dom) { const accs = await getAccounts(); const acc = accs.find((x) => x.id === e.accId); if (acc && !(acc.domains || []).includes(dom)) { acc.domains = [...(acc.domains || []), dom]; await saveAccounts(accs); } }
-          e.at = Date.now(); await store.put('ownerapi:' + m, a, 500 * 86400);
+          e.at = Date.now(); await store.put('ownerapi:' + m, a, 365 * 86400);
           const linked = list.filter((x) => x.status === 'linked').length; const c = await getChk(m); c[d] = c[d] || {};
-          if (linked >= P.apiDaily && opDay(P, d, ovAll[d]).some((b) => b.id === 'api') && !c[d].api) { c[d].api = Date.now(); await store.put('ownerchk:' + m, c, 500 * 86400); }
+          if (linked >= P.apiDaily && opDay(P, d, ovAll[d]).some((b) => b.id === 'api') && !c[d].api) { c[d].api = Date.now(); await store.put('ownerchk:' + m, c, 365 * 86400); }
           return ok({ entry: e, linked, goal: P.apiDaily });
         }
         if (R('PUT', '/api/admin/ownerplan/notify')) { const n = P.notify; for (const k of ['push', 'sound', 'tg']) if (body[k] !== undefined) n[k] = !!body[k]; if (body.pre !== undefined) n.pre = Math.min(60, Math.max(0, Math.round(Number(body.pre) || 0)));
-          if (isObj(body.per)) { n.per = {}; for (const [id, x] of Object.entries(body.per).slice(0, 80)) if (isObj(x)) n.per[cleanText(id, 10)] = { push: x.push !== false, sound: x.sound !== false, tg: !!x.tg }; }
+          if (isObj(body.per)) { n.per = {}; for (const [id, x] of Object.entries(body.per).slice(0, 80)) if (isObj(x)) n.per[cleanText(id, 80)] = { push: x.push !== false, sound: x.sound !== false, tg: !!x.tg }; }
           // Save Telegram bot token / chat id used by planning alerts (owner only).
           if (body.tgBotToken !== undefined || body.tgChatId !== undefined) {
             const tg = { ...(s.telegram || {}) };
