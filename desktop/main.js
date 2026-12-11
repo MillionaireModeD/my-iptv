@@ -19,8 +19,17 @@ function createWindow() {
   });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (new URL(url).host !== APP_HOST) { e.preventDefault(); shell.openExternal(url); } });
-  win.loadURL(APP_URL);
-  win.webContents.on('did-fail-load', () => win.loadURL(`data:text/html,<body style="background:#060a12;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh"><div style="text-align:center"><h2>INTPROTO-TV</h2><p>No internet connection</p><button onclick="location.href='${APP_URL}'" style="padding:12px 24px;border:0;border-radius:10px;background:#12bfd8;color:#fff;font-size:16px">Retry</button></div></body>`));
+  let retryTimer;
+  const load = () => { if (!win.isDestroyed()) win.loadURL(APP_URL).catch(() => {}); };
+  win.webContents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
+    if (!isMainFrame || code === -3 || win.isDestroyed()) return;
+    clearTimeout(retryTimer);
+    win.setTitle('INTPROTO-TV — Connection interrupted, retrying…');
+    retryTimer = setTimeout(load, 5000);
+  });
+  win.webContents.on('did-finish-load', () => { clearTimeout(retryTimer); win.setTitle('INTPROTO-TV'); });
+  win.on('closed', () => clearTimeout(retryTimer));
+  load();
 }
 
 ipcMain.handle('iptv-fetch', async (_e, url, agent) => {
