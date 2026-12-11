@@ -6289,7 +6289,28 @@ async function adminOwnerPlan() {
   if (OP.view === 'day') body = opDayCard(r.rows[0], r);
   else if (OP.view === 'week') body = opWeekCard(r);
   else body = opMonthCard(r);
-  return head + body;
+  const trendFrom = opAdd(today, -29) < base.first ? base.first : opAdd(today, -29);
+  const history = await api('GET', '/api/admin/ownerplan?from=' + trendFrom + '&to=' + today);
+  return head + opPerformance(history) + body;
+}
+function opPerformance(r) {
+  const categories = [
+    ['Sala', '#16a34a', b => /^prayer26-/.test(b.id)],
+    ['Sport', '#2563eb', b => /^(routine26-(muay|gym)|muay|legs)$/.test(b.id)],
+    ['Work', '#d97706', b => /^(routine26-(renew|support|ads|follow|finance|closing)|account26-.*|support|bank|api)$/.test(b.id)]
+  ];
+  const rows = r.rows.filter(d => d.date >= r.since && d.date <= r.today);
+  const stats = (ds, match) => { const bs = ds.flatMap(d => d.blocks.filter(b => match(b) && (d.date < r.today || b.past || b.done))); const done = bs.filter(b => b.done).length; return { done, total: bs.length, pct: bs.length ? Math.round(done * 100 / bs.length) : null }; };
+  const week = rows.slice(-7), prev = rows.slice(-14,-7);
+  const cards = categories.map(([name,color,match]) => {
+    const w = stats(week,match), p = stats(prev,match), m = stats(rows,match);
+    const delta = w.pct === null || p.pct === null ? 'Not enough history' : (w.pct-p.pct > 0 ? '+' : '') + (w.pct-p.pct) + ' percentage points vs prior 7 days';
+    return '<div class="stat"><span>'+name+'</span><b>'+(w.pct === null ? '—' : w.pct+'%')+'</b><div class="small muted">'+w.done+'/'+w.total+' due · '+delta+'</div><div class="wp-bar"><i style="background:'+color+';width:'+(w.pct||0)+'%"></i></div><div class="small muted">30 days: '+m.done+'/'+m.total+'</div></div>';
+  }).join('');
+  const chart = rows.map(d => '<div style="flex:1;min-width:18px;text-align:center"><div style="height:100px;display:flex;align-items:flex-end;gap:2px;justify-content:center">'+categories.map(([name,color,match])=>{const s=stats([d],match);return '<div title="'+esc(d.date+' '+name+': '+(s.pct===null?'No due tasks':s.pct+'%'))+'" style="width:7px;height:'+(s.pct===null?0:Math.max(2,s.pct))+'%;background:'+color+';border-radius:2px"></div>';}).join('')+'</div><div class="small muted">'+esc(d.date.slice(8))+'</div></div>').join('');
+  const ranked = categories.map(([name,,match])=>({name,...stats(week,match)})).filter(s=>s.pct!==null).sort((a,b)=>a.pct-b.pct);
+  const advice = ranked.length ? 'Focus next on '+ranked[0].name+': '+(ranked[0].total-ranked[0].done)+' due activities not checked off in the last 7 days.' : 'Check off completed activities to build your performance history.';
+  return '<div class="card"><h3>Performance analysis</h3><p class="small muted">Last 7 days · based on your saved checkmarks, not verified attendance. Future tasks and sports rest days excluded.</p><div class="stats">'+cards+'</div><h4>Daily completion · last 30 days</h4><div class="small">'+categories.map(([n,c])=>'<span style="margin-right:12px;color:'+c+'">● '+n+'</span>').join('')+'</div><div style="overflow-x:auto"><div style="display:flex;gap:4px;min-width:540px;padding-top:12px">'+chart+'</div></div><p>'+esc(advice)+'</p></div>';
 }
 function opBlockRow(b, row, r, compact = false) {
   const can = row.date <= r.today; const late = b.past && !b.done;
