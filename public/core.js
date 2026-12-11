@@ -4185,7 +4185,19 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
       const trialSend = async (entry, m3uText) => {
         const ln = parseLineLink(String(m3uText || '').trim()); if (!ln) return { error: 'This does not look like an M3U link. Paste the full link (it contains username= and password=).' };
         const list = await getCustomers(); const prev = findMatches(list, { email: entry.email, phone: entry.phone, whatsapp: entry.whatsapp });
-        if (prev.length) return { error: `A customer already uses this email or phone (${prev[0].c.username}). Open Customers to continue.` };
+        if (prev.length) {
+          if (prev.length !== 1 || !prev[0].c.isTrial) return { error: 'Existing paid or ambiguous customer match. Open the correct customer profile; paid access will not be overwritten.' };
+          const c = prev[0].c;
+          if (!cleanEmail(entry.email) || cleanEmail(entry.email) !== cleanEmail(c.email)) return { error: 'Existing trial email does not match. Select the correct customer profile.' };
+          const now = Date.now(), hours = Number(s.trial.hours) || 24;
+          c.lineUsername = ln.u; c.linePassword = ln.p; c.dns = ln.dns; c.m3u = String(m3uText).trim();
+          c.startAt = now; c.expiresAt = now + hours * 3600000; c.status = 'active'; c.pendingLine = false;
+          await saveCustomers(list);
+          let emailSent = false, telegramSent = false, tgChat = null;
+          try { const m = accessEmail(s,c,c.loginPassword || '', 'trial',body.appUrl); emailSent = !!(await sendEmail(s,c.email,m.subject,m.html)).ok; } catch {}
+          try { tgChat = await tgFindChat(c); if (tgChat) telegramSent = !!(await tgSend(s,tgChat,tgCreds(s,c,c.loginPassword || ''))).ok; } catch {}
+          return {ok:true,updated:true,customerId:c.id,name:c.name,username:ln.u,password:ln.p,dns:ln.dns,m3u:c.m3u,hours,emailSent,telegramSent,telegramLinked:!!tgChat,phone:c.phone || '',whatsapp:c.whatsapp || '',telegram:c.telegram || ''};
+        }
         const rnd = (n, ch) => Array.from(crypto.getRandomValues(new Uint32Array(n)), (x) => ch[x % ch.length]).join('');
         let username = String(entry.username || ln.u || '').trim() || ('t' + rnd(6, '0123456789'));
         let password = String(entry.password || ln.p || '').trim(); if (!password) password = rnd(8, 'abcdefghjkmnpqrstuvwxyz23456789');
@@ -4205,7 +4217,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           await tgSend(s, s.telegram.adminChat, `🎁 Trial sent\n\n${c.name}\n${c.email}\nUsername: ${c.username}\nLine: ${ln.u} / ${ln.p}\n\n${tgSent ? 'Telegram: delivered to the customer.' : c.telegram ? `Telegram: @${String(c.telegram).replace(/^@/, '')} has not pressed Start yet. Send ${startLink || 'the bot link'}.` : `Telegram: no chat linked. Send ${startLink || 'the bot link'} and ask for /start ${c.email}.`}`);
         }
         await log('trial', `Trial sent to ${c.username} for ${c.name} <${c.email}>${sent.ok ? ' · email sent' : ' · email NOT sent: ' + (sent.error || '')}${tgSent ? ' · Telegram sent' : ''}`);
-        return { ok: true, username: c.username, emailSent: sent.ok, telegramSent: tgSent, telegramLinked: !!tgChat, dns, m3u: dns ? `${dns}/get.php?username=${encodeURIComponent(ln.u)}&password=${encodeURIComponent(ln.p)}&type=m3u_plus&output=ts` : '', password, name: c.name, hours: s.trial.hours, phone: c.phone || '', whatsapp: c.whatsapp || '', telegram: c.telegram || '' };
+        return { ok: true, customerId: c.id, username: c.username, emailSent: sent.ok, telegramSent: tgSent, telegramLinked: !!tgChat, dns, m3u: dns ? `${dns}/get.php?username=${encodeURIComponent(ln.u)}&password=${encodeURIComponent(ln.p)}&type=m3u_plus&output=ts` : '', password, name: c.name, hours: s.trial.hours, phone: c.phone || '', whatsapp: c.whatsapp || '', telegram: c.telegram || '' };
       };
       if (R('POST', '/api/admin/trialq/direct')) { // Agent Panel: paste an M3U line -> dispatch the trial and sync My Details
         const body2 = body || {};
@@ -4220,9 +4232,11 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         const m3u = /username=[^&]+/i.test(paste) && /password=[^&]+/i.test(paste) ? paste : `${dns}/get.php?username=${encodeURIComponent(ln.u)}&password=${encodeURIComponent(ln.p)}&type=m3u_plus&output=ts`;
         const hours = Number(s.trial.hours) || 24;
         const iboText = String(body2.ibo || '');
+        if (custId && !c) return err(404, 'Customer not found. Refresh the profile and retry.');
+        if (c && !c.isTrial) return err(400, 'Paid customer access is protected. Use the paid profile line editor.');
         if (c) { // existing customer: save the line under My Details and notify the same contact channels
           c.lineUsername = ln.u; c.linePassword = ln.p; c.dns = dns; c.m3u = m3u;
-          if (c.isTrial) { const now = Date.now(); c.startAt = c.startAt || now; c.expiresAt = Math.max(Number(c.expiresAt) || 0, now + hours * 3600000); c.status = 'active'; }
+          if (c.isTrial) { const now = Date.now(); c.startAt = now; c.expiresAt = now + hours * 3600000; c.status = 'active'; c.pendingLine = false; }
           await saveCustomers(list);
           const m = accessEmail(s, c, c.loginPassword || '', 'trial', body2.appUrl);
           const sent = c.email ? await sendEmail(s, c.email, m.subject, m.html) : { ok: false, error: 'no email' };
@@ -4269,7 +4283,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         const r = await trialSend(t, body.m3u); if (r.error) return err(400, r.error);
         t.status = 'done'; t.handledBy = actorName; t.doneAt = Date.now();
         // link the new customer id if it can be matched (most recent created)
-        const cl = (await getCustomers()).slice().sort((a, b) => b.createdAt - a.createdAt)[0]; if (cl) t.customerId = cl.id;
+        if (r.customerId) t.customerId = r.customerId;
         await saveTrialQueue(all);
         return ok({ ok: true, ...r });
       }
