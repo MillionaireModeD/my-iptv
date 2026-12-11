@@ -2759,7 +2759,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
   async function adoptLine(list, c) {
     const u = String(c.lineUsername || '').trim(), p = String(c.linePassword || '');
     if (!u || !p) return;
-    const admin = await getAdmin(); const taken = list.some((x) => x !== c && x.username.toLowerCase() === u.toLowerCase()) || (admin && admin.username.toLowerCase() === u.toLowerCase()) || (await getTeam()).some((x) => x.username.toLowerCase() === u.toLowerCase());
+    const admin = await getAdmin(); const taken = list.some((x) => x !== c && String(x.username || '').toLowerCase() === u.toLowerCase()) || (admin && admin.username.toLowerCase() === u.toLowerCase()) || (await getTeam()).some((x) => String(x.username || '').toLowerCase() === u.toLowerCase());
     if (!taken) c.username = u;
     c.loginPassword = p; c.salt = uid(8); c.passwordHash = await hashPassword(p, c.salt); delete c.ownPassword;
   }
@@ -3366,7 +3366,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           else if (!panel.skipped) {
             lineReady = true;
             const got = applyPanelCreds(s, c, panel.data);
-            if (got.u && !list.some((x) => x.username.toLowerCase() === got.u.toLowerCase())) username = c.username = got.u;
+            if (got.u && !list.some((x) => String(x.username || '').toLowerCase() === got.u.toLowerCase())) username = c.username = got.u;
             if (got.p) { password = got.p; c.loginPassword = password; c.salt = uid(8); c.passwordHash = await hashPassword(password, c.salt); }
           }
         }
@@ -3375,7 +3375,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           if (line) {
             await store.put('trialpool', pool); lineReady = true;
             c.lineUsername = line.u; c.linePassword = line.p; if (line.dns) c.dns = line.dns;
-            if (!list.some((x) => x.username.toLowerCase() === line.u.toLowerCase())) username = c.username = line.u;
+            if (!list.some((x) => String(x.username || '').toLowerCase() === line.u.toLowerCase())) username = c.username = line.u;
             password = line.p; c.loginPassword = password; c.salt = uid(8); c.passwordHash = await hashPassword(password, c.salt);
             if (pool.length <= 2) await notifyAdmin(s, `Only ${pool.length} ready trial line(s) left`, `A free trial just used one of your ready lines. ${pool.length} left. Add more in Trial & email setup → Ready trial lines.`);
           }
@@ -3456,7 +3456,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         if (name.length < 2 || !email || phone.replace(/\D/g, '').length < 8) return err(400, 'sup_info');
         const k = 'supip:' + String(body.ip || '-') + ':' + new Date().toISOString().slice(0, 10); const n = Number(await store.get(k)) || 0; if (n >= 20) return err(429, 'sup_limit'); await store.put(k, n + 1, 2 * 86400);
         const list = await getCustomers(); const un = String(body.username || '').trim().toLowerCase(); const digits = phone.replace(/\D/g, '');
-        const c = list.find((x) => (un && x.username.toLowerCase() === un) || cleanEmail(x.email) === email || (digits.length >= 8 && [x.phone, x.whatsapp].some((v) => String(v || '').replace(/\D/g, '').endsWith(digits.slice(-9)))));
+        const c = list.find((x) => (un && String(x.username || '').toLowerCase() === un) || cleanEmail(x.email) === email || (digits.length >= 8 && [x.phone, x.whatsapp].some((v) => String(v || '').replace(/\D/g, '').endsWith(digits.slice(-9)))));
         const info = { name, email, phone, username: cleanText(body.username, 60), orderNo: cleanText(body.orderNo, 40), device: cleanText(body.device, 60), lang: okLang(body.lang), customerId: c ? c.id : '', at: Date.now() };
         const token = uid(12); await store.put('sup:' + token, info, 3 * 86400);
         return ok({ token, known: !!c });
@@ -3489,7 +3489,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         if (ip && (await rlCount('forgot:' + ip)) >= 5) return err(429, 'Too many tries. Please wait 15 minutes.');
         if (ip) await rlBump('forgot:' + ip);
         const list = await getCustomers();
-        let c = list.find((x) => x.username.toLowerCase() === login);
+        let c = list.find((x) => String(x.username || '').toLowerCase() === login);
         if (!c && login.includes('@')) { const m = list.filter((x) => cleanEmail(x.email) === cleanEmail(login)); if (m.length === 1) c = m[0]; }
         const to = c && c.status !== 'disabled' ? cleanEmail(c.email) : '';
         if (to) {
@@ -3562,7 +3562,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           return ok({ token: await newSession('admin', co.id, s, { ...meta, name: co.username }), role: 'admin' });
         }
         const team = await getTeam();
-        const m = team.find((x) => x.username.toLowerCase() === username);
+        const m = team.find((x) => String(x.username || '').toLowerCase() === username);
         if (m) {
           if (!(await checkPassword(password, m.salt, m.hash))) return wrong();
           if (m.status === 'disabled') return err(403, 'This account is disabled. Please contact support.');
@@ -3575,7 +3575,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         const list = await getCustomers();
         // a customer can sign in with the app details or with the line username and password from the panel
         let c = null;
-        for (const cand of [list.find((x) => x.username.toLowerCase() === username), ...list.filter((x) => String(x.lineUsername || '').toLowerCase() === username)]) {
+        for (const cand of [list.find((x) => String(x.username || '').toLowerCase() === username), ...list.filter((x) => String(x.lineUsername || '').toLowerCase() === username)]) {
           if (!cand) continue;
           const okPw = await checkPassword(password, cand.salt, cand.passwordHash);
           if (okPw || (!cand.ownPassword && cand.linePassword && sameText(password, cand.linePassword))) { c = cand; break; }
@@ -5423,7 +5423,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         if (username.length < 3) return err(400, 'Username needs 3+ characters.');
         if (String(body.password || '').length < 6) return err(400, 'Password needs 6+ characters.');
         const k = username.toLowerCase(); const admin = await getAdmin(); const owners = await getOwners();
-        if (admin.username.toLowerCase() === k || owners.some((o) => o.username.toLowerCase() === k) || (await getTeam()).some((x) => x.username.toLowerCase() === k) || (await getCustomers()).some((x) => x.username.toLowerCase() === k)) return err(409, 'This username is already used.');
+        if (admin.username.toLowerCase() === k || owners.some((o) => o.username.toLowerCase() === k) || (await getTeam()).some((x) => String(x.username || '').toLowerCase() === k) || (await getCustomers()).some((x) => String(x.username || '').toLowerCase() === k)) return err(409, 'This username is already used.');
         const salt = uid(8); const o = { id: uid(8), username, salt, hash: await hashPassword(body.password, salt), timezone: validTz(body.timezone) || 'Asia/Bangkok', createdAt: Date.now(), addedBy: actorName };
         owners.push(o); await store.put('owners', owners);
         await log('security', `Full-control owner account "${username}" created by ${actorName}`);
@@ -5455,7 +5455,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         const team = await getTeam();
         const username = String(body.username || '').trim();
         if (username.length < 3 || String(body.password || '').length < 6) return err(400, 'Username needs 3+ characters and password 6+.');
-        const taken = team.some((x) => x.username.toLowerCase() === username.toLowerCase()) || (await getCustomers()).some((x) => x.username.toLowerCase() === username.toLowerCase()) || (await getAdmin()).username.toLowerCase() === username.toLowerCase();
+        const taken = team.some((x) => String(x.username || '').toLowerCase() === username.toLowerCase()) || (await getCustomers()).some((x) => String(x.username || '').toLowerCase() === username.toLowerCase()) || (await getAdmin()).username.toLowerCase() === username.toLowerCase();
         if (taken) return err(400, 'This username is already used.');
         const salt = uid(8);
         const roleTag = validRoleTag(body.roleTag) || (isTechRole(body.role) ? 'Tech' : 'Support');
@@ -5905,7 +5905,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         if (String(body.password || '').length < 4) return err(400, 'Login password needs 4+ characters.');
         if (body.email && !body.emailAnyway) { const prob = await emailProblem(body.email); if (prob) return err(400, prob); }
         const admin = await store.get('admin');
-        if (list.some((x) => x.username.toLowerCase() === username.toLowerCase()) || (admin && admin.username.toLowerCase() === username.toLowerCase()) || (await getTeam()).some((x) => x.username.toLowerCase() === username.toLowerCase()))
+        if (list.some((x) => String(x.username || '').toLowerCase() === username.toLowerCase()) || (admin && admin.username.toLowerCase() === username.toLowerCase()) || (await getTeam()).some((x) => String(x.username || '').toLowerCase() === username.toLowerCase()))
           return err(400, 'This username is already used.');
         const plan = s.plans.find((p) => p.id === body.planId);
         // Exact start: now (or the time given). A date string for today means "now", not midnight. Trials last the trial hours, plans their days.
@@ -6039,7 +6039,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           if (body.lines !== undefined) { c.lines = cleanConns(body.lines); if (!c.lines.length) delete c.lines; }
           if (body.username && body.username !== c.username) {
             const u = String(body.username).trim();
-            if (list.some((x) => x !== c && x.username.toLowerCase() === u.toLowerCase())) return err(400, 'This username is already used.');
+            if (list.some((x) => x !== c && String(x.username || '').toLowerCase() === u.toLowerCase())) return err(400, 'This username is already used.');
             c.username = u;
           }
           if (body.password) { c.salt = uid(8); c.passwordHash = await hashPassword(body.password, c.salt); c.loginPassword = String(body.password); }
@@ -6063,9 +6063,9 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           const msOk = (v) => Number.isFinite(Number(v)) && Number(v) > 1e12 && Number(v) < 4102444800000;
           if (!activated) {
             if (msOk(body.expiresAtMs)) c.expiresAt = Math.round(Number(body.expiresAtMs));
-            else if (body.expiresAt && Math.abs(dayStart(String(body.expiresAt).slice(0, 10)) - dayStart(new Date(c.expiresAt).toISOString().slice(0, 10))) > DAY) c.expiresAt = dayStart(String(body.expiresAt).slice(0, 10)) + DAY - 1000;
+            else if (body.expiresAt && Math.abs(dayStart(String(body.expiresAt).slice(0, 10)) - dayStart(new Date(Number.isFinite(new Date(c.expiresAt).getTime()) ? new Date(c.expiresAt).getTime() : 0).toISOString().slice(0, 10))) > DAY) c.expiresAt = dayStart(String(body.expiresAt).slice(0, 10)) + DAY - 1000;
             if (msOk(body.startAtMs)) c.startAt = Math.round(Number(body.startAtMs));
-            else if (body.startAt && Math.abs(dayStart(String(body.startAt).slice(0, 10)) - dayStart(new Date(c.startAt || 0).toISOString().slice(0, 10))) > DAY) c.startAt = dayStart(String(body.startAt).slice(0, 10));
+            else if (body.startAt && Math.abs(dayStart(String(body.startAt).slice(0, 10)) - dayStart(new Date(Number.isFinite(new Date(c.startAt || 0).getTime()) ? new Date(c.startAt || 0).getTime() : 0).toISOString().slice(0, 10))) > DAY) c.startAt = dayStart(String(body.startAt).slice(0, 10));
           }
           await saveCustomers(list);
           await log('customer', `Updated ${c.username}${activated ? ' · line added, trial started' : ''}`);
@@ -7009,7 +7009,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           const u = String(body.username).trim(); const k = u.toLowerCase();
           if (u.length < 3) return err(400, 'Username needs 3+ characters.');
           const prim = await getAdmin(); const others = (await getOwners()).filter((o) => o.id !== ses.id);
-          if ((!isCoOwner ? false : prim.username.toLowerCase() === k) || others.some((o) => o.username.toLowerCase() === k) || (await getTeam()).some((x) => x.username.toLowerCase() === k) || (await getCustomers()).some((x) => x.username.toLowerCase() === k)) return err(400, 'This username is already used.');
+          if ((!isCoOwner ? false : prim.username.toLowerCase() === k) || others.some((o) => o.username.toLowerCase() === k) || (await getTeam()).some((x) => String(x.username || '').toLowerCase() === k) || (await getCustomers()).some((x) => String(x.username || '').toLowerCase() === k)) return err(400, 'This username is already used.');
           admin.username = u;
         }
         if (body.newPassword) {
@@ -7026,7 +7026,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
       if (R('POST', '/api/admin/import')) { // bulk import of existing clients (owner only)
         const list = await getCustomers();
         const team = await getTeam(); const admin = await getAdmin();
-        const taken = new Set([...list.map((x) => x.username.toLowerCase()), ...team.map((x) => x.username.toLowerCase()), admin.username.toLowerCase()]);
+        const taken = new Set([...list.map((x) => String(x.username || '').toLowerCase()), ...team.map((x) => String(x.username || '').toLowerCase()), admin.username.toLowerCase()]);
         let added = 0, skipped = 0;
         for (const c of body.customers || []) {
           if (!c || !c.username || !c.salt || !c.passwordHash || taken.has(String(c.username).toLowerCase())) { skipped++; continue; }
