@@ -6290,13 +6290,20 @@ async function adminOwnerPlan() {
   else if (OP.view === 'week') body = opWeekCard(r);
   else body = opMonthCard(r);
   const trendFrom = opAdd(today, -29) < base.first ? base.first : opAdd(today, -29);
-  const history = await api('GET', '/api/admin/ownerplan?from=' + trendFrom + '&to=' + today);
-  return head + opPerformance(history) + body;
+  let performance = '';
+  try {
+    const history = trendFrom === today ? base : await api('GET', '/api/admin/ownerplan?from=' + trendFrom + '&to=' + today);
+    performance = opPerformance(history);
+  } catch (e) {
+    performance = '<div class="card"><h3>Performance analysis</h3><p class="muted">History temporarily unavailable. Your daily planning is still available.</p></div>';
+  }
+  return head + performance + body;
 }
 function opPerformance(r) {
   const stat = (label, big, sub) => `<div class="stat"><span>${esc(label)}</span><b>${esc(big)}</b><div class="small muted">${esc(sub)}</div></div>`;
   const categories = [
     ['Sala', '#16a34a', b => /^prayer26-/.test(b.id)],
+    ['Home & cleaning', '#0891b2', b => /^home26-/.test(b.id)],
     ['Break & recovery', '#9333ea', b => /^(routine26-(break|recovery|rest|sleep|personal))$/.test(b.id)],
     ['Sport', '#2563eb', b => /^(routine26-(muay|gym)|muay|legs)$/.test(b.id)],
     ['Work', '#d97706', b => /^(routine26-(renew|support|ads|follow|finance|closing)|account26-.*|support|bank|api)$/.test(b.id)]
@@ -6317,6 +6324,7 @@ function opPerformance(r) {
   const reportRows = rows.filter(d => d.date >= completedStart && d.date <= completedEnd);
   const priorRows = rows.filter(d => d.date >= priorStart && d.date < completedStart);
   const tips = {
+    'Home & cleaning': 'Keep a short daily cleaning routine and organize your room before work.',
     'Sala': 'Protect the scheduled prayer slots and adjust estimated times seasonally.',
     'Sport': 'Keep training consistent and preserve planned rest days.',
     'Work': 'Prioritize overdue customer support and renewals before lower-priority work.',
