@@ -88,8 +88,13 @@ export default {
       if (url.pathname === '/api/trial' && body && typeof body === 'object' && !body.appUrl) body.appUrl = url.origin;
       if (url.pathname === '/api/telegram/webhook') body.__tgSecret = request.headers.get('x-telegram-bot-api-secret-token') || '';
       const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-      const r = await backend.handle({ method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, token });
-      return new Response(JSON.stringify(r.json), { status: r.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS } });
+      try {
+        const r = await backend.handle({ method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, token });
+        return new Response(JSON.stringify(r.json), { status: r.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS } });
+      } catch {
+        console.error('API handler failed', request.method, url.pathname.replace(/[^/]+$/,'[endpoint]'));
+        return new Response(JSON.stringify({error:'Server temporarily unable to complete this request. Please retry.'}), {status:500,headers:{'content-type':'application/json','cache-control':'no-store',...CORS}});
+      }
     }
 
     if (url.pathname === '/proxy') return proxy(request, url);
