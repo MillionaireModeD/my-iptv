@@ -6194,6 +6194,16 @@ async function adminWorkPlan() {
   const doneOf = (d, aid) => Object.keys(((r.checks[d] || {})[aid]) || {}).filter((k) => tasks.some((x) => x.id === k)).length;
   const pctDay = (d, aid) => (tasks.length ? Math.round((doneOf(d, aid) / tasks.length) * 100) : 0);
   const weekDone = r.week.reduce((a, d) => a + doneOf(d, WP.agent), 0); const weekPct = tasks.length ? Math.round((weekDone / (tasks.length * 7)) * 100) : 0;
+  const workStats = (() => {
+    const eligible = (d, sl) => d < r.today || (d === r.today && (toMin(sl.end) <= r.nowMin || !!((r.checks[d] || {})[WP.agent] || {})[sl.id]));
+    const score = (slots, dates) => { let due = 0, done = 0; for (const d of dates) for (const sl of slots) if (eligible(d, sl)) { due++; if (((r.checks[d] || {})[WP.agent] || {})[sl.id]) done++; } return {due, done, pct: due ? Math.round(done * 100 / due) : 0}; };
+    const total = score(tasks, r.week);
+    const rows = tasks.map(sl => ({title: sl.title, ...score([sl], r.week)}));
+    const bar = x => '<div class="wp-bar"><i style="width:' + x.pct + '%"></i></div>';
+    const ranked = rows.filter(x => x.due).sort((a,b) => a.pct-b.pct);
+    const advice = !total.due ? 'No due work tasks in this selected week yet.' : total.done === total.due ? 'All due work tasks are complete. Maintain this consistency.' : 'Prioritize unfinished work tasks, especially ' + ranked[0].title + '. Review blockers with your supervisor.';
+    return '<div class="card"><h3>📊 Work performance · selected week</h3><p class="small muted">Only due or completed work tasks count. Future tasks and non-checkable breaks are excluded.</p><div class="stats"><div class="stat"><span>Completion</span><b>' + (total.due ? total.pct + '%' : '—') + '</b></div><div class="stat"><span>Completed</span><b>' + total.done + '/' + total.due + '</b></div><div class="stat"><span>Outstanding</span><b>' + (total.due-total.done) + '</b></div></div><h4>By work task</h4>' + rows.map(x => '<div class="row" style="justify-content:space-between"><span>' + esc(x.title) + '</span><b>' + (x.due ? x.pct + '% · ' + x.done + '/' + x.due : 'Not due') + '</b></div>' + bar(x)).join('') + '<h4>Daily progress</h4>' + r.week.map(d => {const x=score(tasks,[d]);return '<div class="row" style="justify-content:space-between"><span>'+esc(WD_NAMES[wdOf(d)]+' '+d)+'</span><b>'+(x.due?x.pct+'%':'—')+'</b></div>'+bar(x);}).join('') + '<h4>Weekly conclusion & advice</h4><p>' + esc(advice) + '</p></div>';
+  })();
   const cell = (d, sl) => { const c = ((r.checks[d] || {})[WP.agent] || {})[sl.id]; const today = d === r.today; const yest = new Date(new Date(r.today + 'T12:00:00Z').getTime() - 86400000).toISOString().slice(0, 10) === d;
     const can = !isOwn && (today || yest) && !sl.noCheck; const task = ((P.days || {})[wdOf(d)] || {})[sl.id] || '';
     const now = today && r.nowMin >= toMin(sl.start) && r.nowMin < toMin(sl.end);
@@ -6210,6 +6220,7 @@ async function adminWorkPlan() {
       ${clocks}
       <div class="stats" style="margin-top:12px"><div class="stat"><span>Today</span><b>${pctDay(r.today, WP.agent)}%</b></div><div class="stat"><span>This week</span><b>${weekPct}%</b></div><div class="stat"><span>Tasks done</span><b>${weekDone}/${tasks.length * 7}</b></div><div class="stat"><span>Schedule time zone</span><b style="font-size:1rem">${esc(P.tz)}</b>${showMine ? `<div class="small muted">You: ${esc(VT)}</div>` : ''}</div></div>
       <div class="wp-bar"><i style="width:${weekPct}%"></i></div>${isOwn && !agents.length ? '<p class="small muted" style="margin-bottom:0">No agent follows this schedule yet — pick it for an agent below.</p>' : ''}</div>
+    ${workStats}
     ${meetTxt}
     <div class="card"><h3 style="margin-top:0">🕘 Today · ${esc(WD_NAMES[wdOf(r.today)])} ${fmtDate(new Date(r.today + 'T12:00:00Z').getTime())} <span class="small muted">(${esc(wpCity(P.tz))})</span></h3>${todayRow}</div>
     <div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><h3 style="margin:0;flex:1">📅 Week</h3><button class="btn sm" data-act="wp-week" data-d="-7">← Previous</button><button class="btn sm" data-act="wp-week" data-d="0">This week</button><button class="btn sm" data-act="wp-week" data-d="7">Next →</button></div>
