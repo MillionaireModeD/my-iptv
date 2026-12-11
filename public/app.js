@@ -6309,9 +6309,22 @@ function opPerformance(r) {
     return '<div class="stat"><span>'+name+'</span><b>'+(w.pct === null ? '—' : w.pct+'%')+'</b><div class="small muted">'+w.done+'/'+w.total+' due · '+delta+'</div><div class="wp-bar"><i style="background:'+color+';width:'+(w.pct||0)+'%"></i></div><div class="small muted">30 days: '+m.done+'/'+m.total+'</div></div>';
   }).join('');
   const chart = rows.map(d => '<div style="flex:1;min-width:18px;text-align:center"><div style="height:100px;display:flex;align-items:flex-end;gap:2px;justify-content:center">'+categories.map(([name,color,match])=>{const s=stats([d],match);return '<div title="'+esc(d.date+' '+name+': '+(s.pct===null?'No due tasks':s.pct+'%'))+'" style="width:5px;height:'+(s.pct===null?0:Math.max(2,s.pct))+'%;background:'+color+';border-radius:2px"></div>';}).join('')+'</div><div class="small muted">'+esc(d.date.slice(8))+'</div></div>').join('');
-  const ranked = categories.map(([name,,match])=>({name,...stats(week,match)})).filter(s=>s.pct!==null).sort((a,b)=>a.pct-b.pct);
-  const advice = ranked.length ? 'Focus next on '+ranked[0].name+': '+(ranked[0].total-ranked[0].done)+' due activities not checked off in the last 7 days.' : 'Check off completed activities to build your performance history.';
-  return '<div class="card"><h3>Performance analysis</h3><p class="small muted">Last 7 days · based on your saved checkmarks, not verified attendance. Future tasks and sports rest days excluded.</p><div class="stats">'+cards+'</div><h4>Daily completion · last 30 days</h4><div class="small">'+categories.map(([n,c])=>'<span style="margin-right:12px;color:'+c+'">● '+n+'</span>').join('')+'</div><div style="overflow-x:auto"><div style="display:flex;gap:4px;min-width:760px;padding-top:12px">'+chart+'</div></div><p>'+esc(advice)+'</p></div>';
+  const completedEnd = opAdd(opMon(r.today), -1);
+  const completedStart = opAdd(completedEnd, -6);
+  const priorStart = opAdd(completedStart, -7);
+  const reportRows = rows.filter(d => d.date >= completedStart && d.date <= completedEnd);
+  const priorRows = rows.filter(d => d.date >= priorStart && d.date < completedStart);
+  const tips = {
+    'Sala': 'Protect the scheduled prayer slots and adjust estimated times seasonally.',
+    'Sport': 'Keep training consistent and preserve planned rest days.',
+    'Work': 'Prioritize overdue customer support and renewals before lower-priority work.',
+    'Break & recovery': 'Protect sleep and recovery time; avoid filling every break with work.'
+  };
+  const ranked = categories.map(([name,,match]) => ({name,...stats(reportRows,match),previous:stats(priorRows,match)})).filter(s=>s.total>0).sort((a,b)=>a.pct-b.pct);
+  const advice = reportRows.length < 7 ? 'A full completed week of planning history is needed for a reliable weekly conclusion.' : !ranked.length ? 'No categorized activities were due last week.' : 'Strongest recorded category: '+ranked.at(-1).name+' ('+ranked.at(-1).pct+'%). '+(ranked[0].pct===100?'All tracked categories were fully checked off. Maintain a sustainable routine.':'Priority for next week: '+ranked[0].name+' ('+ranked[0].pct+'%). '+tips[ranked[0].name]);
+  const report = '<h4>Weekly conclusions · '+esc(completedStart)+' to '+esc(completedEnd)+'</h4><p>'+esc(advice)+'</p>'+ranked.map(s=>'<div class="list-item"><div><b>'+esc(s.name)+' · '+s.pct+'%</b><div class="small muted">'+s.done+'/'+s.total+' checked off · '+(s.previous.pct===null||priorRows.length<7?'No full prior-week comparison':(s.pct-s.previous.pct>0?'+':'')+(s.pct-s.previous.pct)+' percentage points vs previous week')+'</div><div>'+esc(s.pct===100?'Maintain this routine without increasing workload.':tips[s.name])+'</div></div></div>').join('')+'<p class="small muted">Automatically recalculated from saved checkmarks when you open planning. A missed checkmark does not prove a missed activity.</p>';
+
+  return '<div class="card"><h3>Performance analysis</h3><p class="small muted">Last 7 days · based on your saved checkmarks, not verified attendance. Future tasks and sports rest days excluded.</p><div class="stats">'+cards+'</div><h4>Daily completion · last 30 days</h4><div class="small">'+categories.map(([n,c])=>'<span style="margin-right:12px;color:'+c+'">● '+n+'</span>').join('')+'</div><div style="overflow-x:auto"><div style="display:flex;gap:4px;min-width:760px;padding-top:12px">'+chart+'</div></div>'+report+'</div>';
 }
 function opBlockRow(b, row, r, compact = false) {
   const can = row.date <= r.today; const late = b.past && !b.done;
