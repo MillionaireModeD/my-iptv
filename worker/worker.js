@@ -43,13 +43,12 @@ function kvStore(kv) {
   };
 }
 
-let backend = null;
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
-    if (!backend) backend = createBackend({ store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
+    const backend = createBackend({ store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
 
     // Same-domain app downloads: keep the browser on intproto-tv.store and stream release files as attachments.
     const downloads = {
@@ -112,7 +111,7 @@ export default {
   },
   // Runs once a day (see wrangler.toml): low-credit alerts + expiry reminder emails.
   async scheduled(event, env, ctx) {
-    if (!backend) backend = createBackend({ store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
+    const backend = createBackend({ store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
     // '0 2 * * *' = the daily job; the 15-minute one = shift reminders for the team
     ctx.waitUntil(event.cron === '0 2 * * *' ? backend.daily() : event.cron === '*/5 * * * *' ? backend.ownerAlerts() : backend.tick());
   },
