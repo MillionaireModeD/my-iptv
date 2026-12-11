@@ -2877,7 +2877,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
   async function ownerAlerts(nowMs = Date.now()) {
     const out = { sent: 0 }; const raw = await store.get('ownerplan'); const P = ownerPlanOf(raw); const L = opLocal(P.tz, nowMs); const ov = ((await store.get('ownerov')) || {})[L.date] || {};
     const s = await getSettings(); const n = P.notify; const toMin = (x) => { const [h, m] = String(x).split(':').map(Number); return h * 60 + m; };
-    const chk = (((await store.get('ownerchk:' + L.date.slice(0, 7))) || {})[L.date]) || {};
+    const chk = { ...((((await store.get('ownerchk:' + L.date.slice(0, 7))) || {})[L.date]) || {}), ...((await store.get('ownercheckday:' + L.date)) || {}) };
     for (const b of opDay(P, L.date, ov)) { const per = n.per[b.id] || {}; const st = toMin(b.start);
       for (const [kind, at] of [['pre', st - (Number(n.pre) || 0)], ['start', st], ['late', toMin(b.end)]]) {
         if (kind === 'pre' && !(Number(n.pre) > 0)) continue; if (kind === 'late' && chk[b.id]) continue;
@@ -5063,7 +5063,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           if (base.api) out.api = true; if (out.end <= out.start && out.end !== '00:00') return { error: 'The end time must be after the start time.' }; if (!out.title) return { error: 'Give the activity a title.' }; return out; };
         const dayRows = async (from, to) => { const holi = holidayCalendar(new Date(first + 'T00:00:00Z').getTime() - 2 * DAYMS, ({ ...HOLIDAY_REMIND_DEF, ...(s.holidayRemind || {}) }).custom); const hByDate = {};
             for (const h of holi) { const d = new Date(h.at); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; (hByDate[k] ||= []).push({ name: h.name, region: h.region, custom: !!h.custom, id: h.id }); }
-            const rows = []; for (let d = from; d <= to; d = addD(d, 1)) { const c = (await getChk(d.slice(0, 7)))[d] || {}; const api = (await getApi(d.slice(0, 7)))[d] || [];
+            const rows = []; for (let d = from; d <= to; d = addD(d, 1)) { const c = { ...((await getChk(d.slice(0, 7)))[d] || {}), ...((await store.get('ownercheckday:' + d)) || {}) }; const api = (await getApi(d.slice(0, 7)))[d] || [];
               const blocks = opDay(P, d, ovAll[d]).map((b) => ({ ...b, done: c[b.id] || null, past: d >= P.since && (d < today || (d === today && b.end <= hhmm(L.min))), now: d === today && b.start <= hhmm(L.min) && hhmm(L.min) < b.end }));
               rows.push({ date: d, wd: new Date(d + 'T12:00:00Z').getUTCDay(), blocks, done: blocks.filter((b) => b.done).length, total: blocks.length, holidays: hByDate[d] || [], apiLinked: api.filter((x) => x.status === 'linked').length }); }
             return rows; };
@@ -5084,7 +5084,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         }
         if (R('POST', '/api/admin/ownerplan/check')) { const d = String(body.date || ''); if (!ISO.test(d) || d > today || d < first) return err(400, 'You can check off today or an earlier day of this planning.');
           if (!opDay(P, d, ovAll[d]).some((b) => b.id === body.id)) return err(400, 'Unknown activity.');
-          const m = d.slice(0, 7); const c = await getChk(m); c[d] = c[d] || {}; if (body.done === false) delete c[d][body.id]; else c[d][body.id] = Date.now(); try { await store.put('ownerchk:' + m, c); } catch (e) { const msg = String(e?.message || ''); const reason = /429|rate limit|too many/i.test(msg) ? 'Storage rate limit reached' : /quota|limit exceeded/i.test(msg) ? 'Storage quota reached' : /different request|I\/O|context/i.test(msg) ? 'Storage request context error' : 'Storage write failed'; console.error('Owner planning check write failed', reason); return err(503, reason + '. Activity was not saved.'); } return ok({ done: body.done !== false }); }
+          const c = (await store.get('ownercheckday:' + d)) || {}; c[body.id] = body.done === false ? null : Date.now(); try { await store.put('ownercheckday:' + d, c); } catch (e) { const msg = String(e?.message || ''); const reason = /429|rate limit|too many/i.test(msg) ? 'Storage rate limit reached' : /quota|limit exceeded/i.test(msg) ? 'Storage quota reached' : /different request|I\/O|context/i.test(msg) ? 'Storage request context error' : 'Storage write failed'; console.error('Owner planning check write failed', reason); return err(503, reason + '. Activity was not saved.'); } return ok({ done: body.done !== false }); }
         if (R('POST', '/api/admin/ownerplan/block')) { // add · edit · delete · duplicate, for this day only or this day and all future weeks/months
           const op = body.op; const d = String(body.date || ''); if (!ISO.test(d) || d < first || d > last) return err(400, 'Pick a day of the planning (this month and the next 3).');
           const future = body.scope === 'future'; const ov = (ovAll[d] ||= {}); ov.add ||= []; ov.del ||= []; ov.edit ||= {};
