@@ -1,4 +1,4 @@
-import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=139';
+import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=140';
 import { loadLogos, logosReady, findLogo } from './logos.js?v=83';
 import { siteHtml, ensureSiteLang } from './site.js?v=124';
 import { ic } from './icons.js?v=102';
@@ -129,7 +129,8 @@ async function api(method, path, body) {
     status = r.status; json = r.json;
   } else {
     const res = await fetch(path, { method, headers: { 'content-type': 'application/json', ...(requestToken ? { authorization: 'Bearer ' + requestToken } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    status = res.status; json = await res.json().catch(() => ({ error: 'Unexpected server response' }));
+    status = res.status;
+    try { json = await res.json(); } catch { throw Object.assign(new Error('Server returned an invalid response (HTTP ' + status + '). Please refresh and retry.'), { status }); }
   }
   if (status === 409 && path.includes('/api/xtream')) { location.reload(); }
   if (status >= 400) {
