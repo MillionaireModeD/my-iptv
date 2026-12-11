@@ -6294,6 +6294,7 @@ async function adminOwnerPlan() {
   return head + opPerformance(history) + body;
 }
 function opPerformance(r) {
+  const stat = (label, big, sub) => `<div class="stat"><span>${esc(label)}</span><b>${esc(big)}</b><div class="small muted">${esc(sub)}</div></div>`;
   const categories = [
     ['Sala', '#16a34a', b => /^prayer26-/.test(b.id)],
     ['Break & recovery', '#9333ea', b => /^(routine26-(break|recovery|rest|sleep|personal))$/.test(b.id)],
@@ -6326,7 +6327,9 @@ function opPerformance(r) {
   const report = '<h4>Weekly conclusions · '+esc(completedStart)+' to '+esc(completedEnd)+'</h4><p>'+esc(advice)+'</p>'+ranked.map(s=>'<div class="list-item"><div><b>'+esc(s.name)+' · '+s.pct+'%</b><div class="small muted">'+s.done+'/'+s.total+' checked off · '+(s.previous.pct===null||priorRows.length<7?'No full prior-week comparison':(s.pct-s.previous.pct>0?'+':'')+(s.pct-s.previous.pct)+' percentage points vs previous week')+'</div><div>'+esc(s.pct===100?'Maintain this routine without increasing workload.':tips[s.name])+'</div></div></div>').join('')+'<p class="small muted">Automatically recalculated from saved checkmarks when you open planning. A missed checkmark does not prove a missed activity.</p>';
 
   const all = stats(week,()=>true), last = stats(prev,()=>true);
-  const summary = '<div class="stats">'+stat('This week',all.pct===null?'—':all.pct+'%',all.done+'/'+all.total+' due tasks')+stat('Last week',last.pct===null?'—':last.pct+'%',last.done+'/'+last.total+' due tasks')+'</div>';
+  const daily = stats(rows.filter(d=>d.date===r.today),()=>true);
+  const donut = `<div style="display:flex;align-items:center;gap:16px;margin:12px 0"><div role="img" aria-label="Today completion ${daily.pct===null?'no due tasks':daily.pct+' percent'}" style="width:100px;height:100px;border-radius:50%;background:conic-gradient(#16a34a ${daily.pct||0}%,#64748b 0);display:grid;place-items:center"><div style="background:var(--card,#17212a);color:white;border-radius:50%;width:76px;height:76px;display:grid;place-items:center;font-weight:bold">${daily.pct===null?'—':daily.pct+'%'}</div></div><div><b>Today · activity completion</b><div>${daily.done}/${daily.total} due tasks completed</div></div></div>`;
+  const summary = donut + '<div class="stats">'+stat('This week',all.pct===null?'—':all.pct+'%',all.done+'/'+all.total+' due tasks')+stat('Last week',last.pct===null?'—':last.pct+'%',last.done+'/'+last.total+' due tasks')+'</div>';
   return '<div class="card"><h3>Performance analysis</h3>'+summary+'<p class="small muted">This calendar week vs last week · based on your saved checkmarks, not verified attendance. Future tasks and sports rest days excluded.</p><div class="stats">'+cards+'</div><h4>Daily completion · last 30 days</h4><div class="small">'+categories.map(([n,c])=>'<span style="margin-right:12px;color:'+c+'">● '+n+'</span>').join('')+'</div><div style="overflow-x:auto"><div style="display:flex;gap:4px;min-width:760px;padding-top:12px">'+chart+'</div></div>'+report+'</div>';
 }
 function opBlockRow(b, row, r, compact = false) {
