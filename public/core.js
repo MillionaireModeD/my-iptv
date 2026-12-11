@@ -5084,7 +5084,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         }
         if (R('POST', '/api/admin/ownerplan/check')) { const d = String(body.date || ''); if (!ISO.test(d) || d > today || d < first) return err(400, 'You can check off today or an earlier day of this planning.');
           if (!opDay(P, d, ovAll[d]).some((b) => b.id === body.id)) return err(400, 'Unknown activity.');
-          const m = d.slice(0, 7); const c = await getChk(m); c[d] = c[d] || {}; if (body.done === false) delete c[d][body.id]; else c[d][body.id] = Date.now(); await store.put('ownerchk:' + m, c, 365 * 86400); return ok({ done: body.done !== false }); }
+          const m = d.slice(0, 7); const c = await getChk(m); c[d] = c[d] || {}; if (body.done === false) delete c[d][body.id]; else c[d][body.id] = Date.now(); try { await store.put('ownerchk:' + m, c); } catch (e) { console.error('Owner planning check write failed', e?.name || 'Error'); return err(503, 'Could not save activity. Please retry in a few seconds.'); } return ok({ done: body.done !== false }); }
         if (R('POST', '/api/admin/ownerplan/block')) { // add · edit · delete · duplicate, for this day only or this day and all future weeks/months
           const op = body.op; const d = String(body.date || ''); if (!ISO.test(d) || d < first || d > last) return err(400, 'Pick a day of the planning (this month and the next 3).');
           const future = body.scope === 'future'; const ov = (ovAll[d] ||= {}); ov.add ||= []; ov.del ||= []; ov.edit ||= {};
