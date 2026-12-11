@@ -4233,7 +4233,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         const hours = Number(s.trial.hours) || 24;
         const iboText = String(body2.ibo || '');
         if (custId && !c) return err(404, 'Customer not found. Refresh the profile and retry.');
-        if (c && !c.isTrial) return err(400, 'Paid customer access is protected. Use the paid profile line editor.');
+        // Existing explicitly selected profiles may receive line updates; only trial profiles have their expiry reset.
         if (c) { // existing customer: save the line under My Details and notify the same contact channels
           c.lineUsername = ln.u; c.linePassword = ln.p; c.dns = dns; c.m3u = m3u;
           if (c.isTrial) { const now = Date.now(); c.startAt = now; c.expiresAt = now + hours * 3600000; c.status = 'active'; c.pendingLine = false; }
