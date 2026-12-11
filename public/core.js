@@ -6027,6 +6027,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           if (body.m3u) {
             const ln = parseLineLink(body.m3u); if (!ln) return err(400, 'This does not look like a line link from the panel. Paste the full M3U link (it contains username= and password=).');
             c.lineUsername = ln.u; c.linePassword = ln.p; c.dns = ln.dns;
+            c.m3u = String(body.m3u).trim();
             if (c.pendingLine) { // a trial that was waiting: it starts now, signs in with the line details, and gets the email
               delete c.pendingLine; activated = true;
               if (c.isTrial) { c.startAt = Date.now(); c.expiresAt = Date.now() + (Number(s.trial.hours) || 24) * 3600000; }
