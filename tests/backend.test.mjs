@@ -2355,7 +2355,8 @@ test('work planning: schedule for every agent, check off today only, owner-only 
   const out = await x.be.tick(); assert.ok(out !== undefined);
 });
 
-test('owner planning: owner only, fixed December 2075 window, recurring blocks, day-only vs future edits, checks, 10 Resend keys a day, alerts', async () => {
+test('owner planning: owner only, fixed December 2075 window, recurring blocks, day-only vs future edits, checks, 10 Resend keys a day, alerts', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-01T05:00:00Z') });
   const pushes = []; const x = setup(); const tok = await adminToken(x);
   await x.call('POST', '/api/admin/team', { name: 'Sara', username: 'sara', password: 'secret12', role: 'Sales Agent', perms: ['customers_view', 'customers_edit', 'attendance', 'secrets', 'templates_edit'] }, tok);
   const st = (await x.call('POST', '/api/login', { username: 'sara', password: 'secret12' })).json.token; await signBylaws(x, st).catch(() => {});
@@ -2377,7 +2378,11 @@ test('owner planning: owner only, fixed December 2075 window, recurring blocks, 
   let two = (await x.call('GET', '/api/admin/ownerplan', {}, tok, { from: T, to: later })).json; assert.equal(two.rows[0].blocks.find((b) => b.id === 'lunch').title, 'Lunch with family'); assert.equal(two.rows[1].blocks.find((b) => b.id === 'lunch').title, 'Lunch, Shower & Rest');
   assert.equal((await x.call('POST', '/api/admin/ownerplan/block', { op: 'edit', id: 'bank', date: later, scope: 'future', block: { start: '22:00', end: '22:20', title: 'Bank & books' } }, tok)).status, 200);
   two = (await x.call('GET', '/api/admin/ownerplan', {}, tok, { from: T, to: later })).json; assert.equal(two.rows[0].blocks.find((b) => b.id === 'bank').title, 'Clear Bank Balances & Register Financial Transactions'); assert.equal(two.rows[1].blocks.find((b) => b.id === 'bank').end, '22:20');
-  const end = g.last; const e2 = (await x.call('GET', '/api/admin/ownerplan', {}, tok, { from: end, to: end })).json; assert.equal(e2.rows[0].blocks.find((b) => b.id === 'bank').title, 'Bank & books', 'applies to all future months');
+  const end = '2026-12-10'; const e2 = (await x.call('GET', '/api/admin/ownerplan', {}, tok, { from: end, to: end })).json; assert.equal(e2.rows[0].blocks.find((b) => b.id === 'bank').title, 'Bank & books', 'applies to all future months');
+  const upgraded = (await x.call('GET', '/api/admin/ownerplan', {}, tok, { from: '2026-12-13', to: '2026-12-13' })).json;
+  assert.ok(upgraded.rows[0].blocks.some(b => b.id === 'routine26-renew'));
+  assert.equal(upgraded.rows[0].blocks.filter(b => b.id.startsWith('prayer26-')).length, 5);
+  assert.ok(upgraded.rows[0].blocks.some(b => b.id === 'routine26-gym'));
   // add day-only + recurring, duplicate, delete
   assert.equal((await x.call('POST', '/api/admin/ownerplan/block', { op: 'add', date: T, scope: 'day', block: { start: '16:00', end: '16:30', title: 'Call the accountant', icon: '📞' } }, tok)).status, 200);
   assert.equal((await x.call('POST', '/api/admin/ownerplan/block', { op: 'add', date: T, scope: 'future', block: { start: '07:00', end: '07:30', title: 'Morning run', rule: 'weekly', days: [wd] } }, tok)).status, 200);
