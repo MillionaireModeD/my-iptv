@@ -1335,7 +1335,7 @@ export function renewModelEmail(s, c, model, link, appUrl) {
   const { code, discount, amount } = renewCode(s); const disc = discount ? (/%$/.test(discount) ? discount : discount + '%') : '';
   const iboP = (s.iboPromo && s.iboPromo.price) || 5.99;
   const date = new Date(c.expiresAt).toLocaleDateString(langLocale(lang), { day: 'numeric', month: 'long', year: 'numeric' });
-  const v = { app, fullname: c.name || c.username || '', date, code, link: link || site + '/?tab=account&go=packages', support: site + '/support', applink: site + '/app', ibo: money(iboP),
+  const v = { app, fullname: c.name || c.username || '', date, code, link: 'https://intproto-tv.com/', support: 'https://intproto-tv.store/support', applink: site + '/app', ibo: money(iboP),
     save: disc || amount ? ` (${N.save} ${[disc, amount ? (/^[\d.,]+$/.test(amount) ? money(amount) : amount) : ''].filter(Boolean).join(' / ')})` : '',
     plans: single.map((p) => `• ${mLabel(p)}: ${money(p.price)}`).join('\n'), multi: multi.map((p) => `${p.devices} ${N.devs} (${money(p.price)})`).join(' | '),
     multiList: multi.map((p) => `• ${N.dev(p.devices)}: ${money(p.price)}`).join('\n'), off: disc ? N.off.replace('{d}', disc) : N.offNone, valid48: N.valid48 };
@@ -1344,7 +1344,12 @@ export function renewModelEmail(s, c, model, link, appUrl) {
   const fill = (t) => t.replace(/\{(\w+)\}/g, (m0, k) => k === 'name' ? m0 : v[k] !== undefined ? v[k] : m0);
   let subj = fill(T.s); if (!code) subj = subj.replace(/[:：]\s*$/, '').replace(/\s*\((Promo code inside|code promo inclus|Gutscheincode inklusive|código promocional dentro|codice promo incluso)\)/i, '').replace(/[:：]\s*⚡/, ' ⚡');
   const camp = { split: false, lang, badge: M.icon + ' ' + app, content: { all: { subject: subj, title: T.t, body: fill(body).replace(/_\((.+?)\)_/g, '($1)'), button: (M.icon === '🎁' ? '🎟️ ' : '👉 ') + N.renew } }, link: v.link };
-  return newsletterEmail(s, c, camp, appUrl, '');
+  const result = newsletterEmail({ ...s, email: { ...s.email, website: 'https://intproto-tv.com/' } }, c, camp, appUrl, '');
+  const palette = ({ m1: ['#087f91', '#e6f8fa'], m2: ['#006b80', '#e0f5f8'], m3: ['#08788a', '#fff4e5'], m4: ['#005b70', '#e8f7f5'] })[model] || ['#087f91', '#e6f8fa'];
+  const labels = ({ fr: ['Essai gratuit', 'Contacter le support'], de: ['Kostenlos testen', 'Support kontaktieren'], es: ['Prueba gratuita', 'Contactar con soporte'], it: ['Prova gratuita', 'Contatta il supporto'] })[lang] || ['Free Trial', 'Contact Support'];
+  const actions = '<tr><td align="center" class="mobile-pad" style="padding:0 24px 24px"><a href="https://intproto-tv.store/freetrial" style="display:inline-block;margin:6px;padding:12px 18px;border:1px solid #087f91;border-radius:8px;color:#006b80;font-weight:bold;text-decoration:none">' + labels[0] + '</a> <a href="https://intproto-tv.store/support" style="display:inline-block;margin:6px;padding:12px 18px;border:1px solid #087f91;border-radius:8px;color:#006b80;font-weight:bold;text-decoration:none">' + labels[1] + '</a></td></tr>';
+  result.html = result.html.replace(/#0284c7|#0369a1/g, palette[0]).replace(/#0ea5e9|#38bdf8/g, '#18b8c9').replace(/#f8fafc/g, palette[1]).replace('<tr><td class="mobile-pad" style="padding:0 40px 28px"><table', actions + '<tr><td class="mobile-pad" style="padding:0 40px 28px"><table');
+  return result;
 }
 // ---- Agent work planning: the daily schedule (Monday–Sunday), tasks to check off, rules; owner edits, agents check off ----
 export const WORKPLAN_DEF = {
