@@ -2237,7 +2237,7 @@ test('renewal emails: 5 models in 5 languages, sent automatically 7 days before,
   for (const lang of ['en', 'fr', 'de', 'es', 'it']) for (const m of ['m1', 'm2', 'm3', 'm4', 'm5']) {
     const p = (await x.call('GET', '/api/admin/renewmodels/preview', {}, tok, { model: m, lang })).json; assert.ok(p.subject && p.html.includes('STAY20'), m + ' ' + lang); assert.ok(!/\{\w+\}/.test(p.html.replace(/<style[\s\S]*?<\/style>/g, '')), 'no placeholder left ' + m + lang);
   }
-  const m1 = (await x.call('GET', '/api/admin/renewmodels/preview', {}, tok, { model: 'm1', lang: 'en' })).json; assert.ok(m1.html.includes('$69.99') && m1.html.includes('(Save 20%)') && m1.html.includes('https://tv.example.com/support'));
+  const m1 = (await x.call('GET', '/api/admin/renewmodels/preview', {}, tok, { model: 'm1', lang: 'en' })).json; assert.ok(m1.html.includes('$69.99') && m1.html.includes('(Save 20%)') && m1.html.includes('https://intproto-tv.store/support') && m1.html.includes('https://intproto-tv.store/freetrial') && m1.html.includes('href="https://intproto-tv.com/"'));
   const fr = (await x.call('GET', '/api/admin/renewmodels/preview', {}, tok, { model: 'm2', lang: 'fr' })).json; assert.match(fr.subject, /expire aujourd'hui/);
   // no code: the promo lines disappear
   await x.call('PUT', '/api/admin/settings', { renewModels: { code: '' }, renewalOffer: { coupon: '' } }, tok);
