@@ -3146,7 +3146,7 @@ const actions = {
       ${item('mail-profile', '👤', 'Profile details', 'App username and password, with a button to their intproto-tv.store/profile page', c.profileMailAt)}
       ${item('email-login', '📺', 'Order details: TVplus line + M3U', 'Line username, password, DNS and M3U links', c.lineMailAt)}
       ${item('order-one', '💳', 'Payment link', 'A package with your payment link', c.orderSentAt)}
-      ${item('renewal-one', '🔁', 'Renewal', 'Renewal offer for an ended or ending subscription', c.renewalSentAt)}
+      ${['m1','m2','m3','m4'].map((m,i) => item('renewal-one', '🔁', 'Renewal — Model ' + (i+1), 'Preview renewal email', c.renewalSentAt).replace('data-id=', 'data-m="' + m + '" data-id=')).join('')}
       ${item('mail-appdl', '📲', 'App download (all devices)', 'Android APK, iPhone & iPad (Safari), MacBook, with the app link', c.appMailAt)}
       ${item('mail-invoice', '🧾', 'Invoice', 'Invoice for a payment, in the customer’s language', Math.max(0, ...Object.values(c.invoices || {})) || 0)}
       <p class="small muted" style="margin:8px 0 0">Language: <b>${esc({ en: 'English', fr: 'Français', de: 'Deutsch', es: 'Español', it: 'Italiano' }[c.lang] || 'English')}</b> — change it in ✎ Edit.</p>`);
@@ -3461,14 +3461,14 @@ function doGet(e){var sh=SpreadsheetApp.getActive().getSheetByName((e.parameter|
   'renewal-one': async (el) => {
     const c = state.admin.customers.find((x) => x.id === el.dataset.id);
     const appUrl = location.origin + location.pathname.replace(/index\.html$/, '');
-    const pv = await api('GET', `/api/admin/customers/${c.id}/renewalpreview?appUrl=${encodeURIComponent(appUrl)}`);
+    const pv = await api('GET', `/api/admin/customers/${c.id}/renewalpreview?model=${encodeURIComponent(el.dataset.m || '')}&appUrl=${encodeURIComponent(appUrl)}`);
     const body = modal('🔁 Renewal offer', `<p class="muted small" style="margin-top:0">Subject: <b>${esc(pv.subject)}</b>${c.renewalSentAt ? ` · already sent ${fmtDate(c.renewalSentAt)}` : ''}</p><iframe id="mail-pv" sandbox="" style="width:100%;height:60vh;border:0;border-radius:12px;background:#f4f7fa"></iframe>
-      <div class="row" style="margin-top:12px"><input id="mail-to" value="${esc(c.email || '')}" style="flex:1" autocapitalize="none"><button class="btn primary" data-act="renewal-send" data-id="${c.id}">Send renewal email</button></div>`, { wide: true });
+      <div class="row" style="margin-top:12px"><input id="mail-to" value="${esc(c.email || '')}" style="flex:1" autocapitalize="none"><button class="btn primary" data-act="renewal-send" data-m="${esc(el.dataset.m || '')}" data-id="${c.id}">Send renewal email</button></div>`, { wide: true });
     $('#mail-pv', body).srcdoc = pv.html;
   },
   'renewal-send': async (el) => {
     el.disabled = true;
-    try { await api('POST', `/api/admin/customers/${el.dataset.id}/renewal`, { to: $('#mail-to').value, appUrl: location.origin }); toast(t('renewalEmailSent')); closeModal(); if (state.admin.tab === 'customers') { state.admin.customers = await api('GET', '/api/admin/customers'); $('#cust-list').innerHTML = customerListHtml(); } }
+    try { await api('POST', `/api/admin/customers/${el.dataset.id}/renewal`, { model: el.dataset.m, to: $('#mail-to').value, appUrl: location.origin }); toast(t('renewalEmailSent')); closeModal(); if (state.admin.tab === 'customers') { state.admin.customers = await api('GET', '/api/admin/customers'); $('#cust-list').innerHTML = customerListHtml(); } }
     catch (e) { toast(e.message, true); el.disabled = false; }
   },
   'renewal-bulk': async () => {
