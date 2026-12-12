@@ -1595,3 +1595,14 @@ html.translated-rtl #admin-body [dir=ltr], html.translated-rtl #admin-body input
 .owners-card { border: 1px solid rgba(234,179,8,.4); }
 .owners-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .owners-list .tm { border: 1px solid rgba(127,127,127,.22); border-radius: 12px; padding: 10px; }
+
+/* Planning notifications: keep controls inside the safe screen area. */
+.op-banner { top: calc(env(safe-area-inset-top, 0px) + 12px); box-sizing: border-box; width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px); overflow-y: auto; background: var(--surface, #fff); color: var(--text, inherit); flex-wrap: wrap; }
+.op-alert-icon { font-size: 26px; flex: 0 0 auto; }
+.op-alert-text { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.op-alert-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+.op-alert-actions button { min-height: 44px; white-space: nowrap; }
+.op-pill { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); padding: 0; display: flex; align-items: center; max-width: calc(100% - 36px); }
+.op-pill button { background: transparent; color: #fff; border: 0; font: inherit; min-height: 44px; padding: 8px 12px; cursor: pointer; }
+.op-pill-close { border-inline-start: 1px solid rgba(255,255,255,.5) !important; min-width: 44px; }
+@media (max-width: 600px) { .op-banner { top: calc(max(env(safe-area-inset-top, 0px), 44px) + 8px); } .op-alert-actions { flex: 1 0 100%; justify-content: flex-end; } .op-pill { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); } }

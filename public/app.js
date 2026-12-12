@@ -6446,32 +6446,36 @@ Object.assign(actions, {
   'op-hol-add': async (el) => { const f = el.closest('form'); try { await api('POST', '/api/admin/ownerplan/holiday', { date: f.elements.date.value, name: f.elements.name.value }); closeModal(); toast('Holiday added ✓'); opReload(); } catch (e) { toast(e.message, true); } },
   'op-hol-del': async (el) => { try { await api('POST', '/api/admin/ownerplan/holiday', { remove: el.dataset.id }); closeModal(); toast('Removed'); opReload(); } catch (e) { toast(e.message, true); } },
   'op-banner-x': () => { document.getElementById('op-banner')?.remove(); },
+  'op-alert-view': () => { document.getElementById('op-banner')?.remove(); OP.view = 'day'; OP.date = OPA.data?.today || ''; OP.month = OP.date.slice(0, 7); return actions.atab({ dataset: { tab: 'ownerplan' } }); },
+  'op-pill-x': () => { OPA.hiddenPending = OPA.pendingKey; document.getElementById('op-pill')?.remove(); },
 });
 document.addEventListener('submit', async (e) => { const f = e.target; if (f.dataset?.form !== 'op-api') return; e.preventDefault();
   const b = f.querySelector('button'); b.disabled = true;
   try { const r = await api('POST', '/api/admin/ownerplan/api', { date: f.dataset.date, i: Number(f.dataset.i), domain: f.domain.value.trim(), apiKey: f.apiKey.value.trim() || undefined, status: f.status.value }); f.apiKey.value = ''; toast(`Saved ✓ · ${r.linked}/${r.goal} linked`); opReload(); } catch (er) { toast(er.message, true); b.disabled = false; } });
 // --- alerts in the panel: banner + sound N minutes before / at the start, a pending pill for unchecked activities ---
-const OPA = { data: null, at: 0 };
+const OPA = { data: null, at: 0, pendingKey: '', hiddenPending: '' };
 async function opAlertsRefresh() { if (!state.token || !isAdminUI() || state.admin.me?.role !== 'owner') return; try { OPA.data = await api('GET', '/api/admin/ownerplan'); OPA.at = Date.now(); } catch {} opAlertsTick(); }
 function opBanner(b, kind, force = false) {
   const n = OPA.data?.notify || {}; const per = (n.per || {})[b.id] || {}; if (!force && (n.sound === false || per.sound === false)) return;
   try { const c = sndCfg(); if (c.on || force) playTone(kind === 'late' ? 'alarm' : 'bell', c.vol || 0.6); } catch {}
   document.getElementById('op-banner')?.remove(); const d = document.createElement('div'); d.id = 'op-banner'; d.className = 'op-banner';
-  d.innerHTML = `<span style="font-size:26px">${esc(b.icon || '⏰')}</span><div style="flex:1"><b>${kind === 'pre' ? `In ${n.pre || 10} min` : kind === 'late' ? 'Not checked off' : 'Now'} · ${esc(b.title)}</b><div class="small">${esc(b.start || '')}${b.end ? '–' + esc(b.end) : ''}</div></div><a class="btn sm primary" data-act="atab" data-tab="ownerplan">Open</a><button class="btn sm ghost" data-act="op-banner-x">✕</button>`;
-  document.body.appendChild(d); setTimeout(() => d.remove(), 120000);
+  d.innerHTML = `<span class="op-alert-icon" aria-hidden="true">${esc(b.icon || '⏰')}</span><div class="op-alert-text"><b>${kind === 'pre' ? `In ${n.pre || 10} min` : kind === 'late' ? 'Not checked off' : 'Now'} · ${esc(b.title)}</b><div class="small">${esc(b.start || '')}${b.end ? '–' + esc(b.end) : ''}</div></div><div class="op-alert-actions"><button type="button" class="btn sm primary" data-act="op-alert-view">View</button><button type="button" class="btn sm" data-act="op-banner-x" aria-label="Dismiss notification">Dismiss</button></div>`;
+  d.setAttribute('role', 'region'); d.setAttribute('aria-label', 'Planning notification'); document.body.appendChild(d); setTimeout(() => d.remove(), 120000);
 }
 function opAlertsTick() {
-  const D = OPA.data; if (!D || state.admin.me?.role !== 'owner' || !isAdminUI()) { document.getElementById('op-pill')?.remove(); return; }
+  const D = OPA.data; if (!D || state.admin.me?.role !== 'owner' || !isAdminUI()) { document.getElementById('op-pill')?.remove(); document.getElementById('op-banner')?.remove(); OPA.hiddenPending = ''; return; }
   const now = new Date(); let p; try { p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: D.tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map((x) => [x.type, x.value])); } catch { return; }
   const date = `${p.year}-${p.month}-${p.day}`; const min = +p.hour * 60 + +p.minute; if (date !== D.today) { if (Date.now() - OPA.at > 60000) opAlertsRefresh(); return; }
   const toM = (x) => { const [h, m] = x.split(':').map(Number); return h * 60 + m; }; const pre = Number(D.notify?.pre) || 0; const row = D.rows[0];
   for (const b of row.blocks) for (const [kind, at] of [['pre', toM(b.start) - pre], ['start', toM(b.start)], ['late', toM(b.end)]]) {
     if ((kind === 'pre' && !pre) || (kind === 'late' && b.done)) continue; if (min < at || min - at >= 3) continue;
     const k = `op:${date}:${b.id}:${kind}`; try { if (localStorage.getItem(k)) continue; localStorage.setItem(k, '1'); } catch {} opBanner(b, kind); }
-  const pending = row.blocks.filter((b) => !b.done && toM(b.end) <= min).length; let pill = document.getElementById('op-pill');
-  if (!pending) { pill?.remove(); return; }
-  if (!pill) { pill = document.createElement('a'); pill.id = 'op-pill'; pill.className = 'op-pill'; pill.dataset.act = 'atab'; pill.dataset.tab = 'ownerplan'; document.body.appendChild(pill); }
-  pill.textContent = `⏳ ${pending} pending`; pill.title = 'Activities of today not checked off yet';
+  const pendingBlocks = row.blocks.filter((b) => !b.done && toM(b.end) <= min);
+  const pending = pendingBlocks.length; let pill = document.getElementById('op-pill');
+  OPA.pendingKey = date + ':' + pendingBlocks.map(b => b.id).sort().join(',');
+  if (!pending || OPA.hiddenPending === OPA.pendingKey) { pill?.remove(); return; }
+  if (!pill) { pill = document.createElement('div'); pill.id = 'op-pill'; pill.className = 'op-pill'; pill.innerHTML = '<button type="button" data-act="op-alert-view" class="op-pill-view"></button><button type="button" data-act="op-pill-x" class="op-pill-close" aria-label="Hide pending reminder">✕</button>'; document.body.appendChild(pill); }
+  pill.querySelector('.op-pill-view').textContent = `⏳ ${pending} pending`; pill.title = 'Activities of today not checked off yet';
 }
 setInterval(() => { if (Date.now() - OPA.at > 5 * 60000) opAlertsRefresh(); else opAlertsTick(); }, 30000);
 setTimeout(opAlertsRefresh, 4000);
