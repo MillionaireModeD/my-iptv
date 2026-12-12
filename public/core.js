@@ -6227,11 +6227,11 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           if (cur === 'USD' || cur === 'USDT') text = text.replace(/💶/g, '💵'); // dollar note next to a dollar price
           return ok({ text, phone, lang, type, payAcc: pl?.acc || '', template: tpl, isDefault: waOwn ? true : !s.waTemplates?.[type]?.[lang] });
         }
-        if (method === 'GET' && sub === 'renewalpreview') return ok(renewalEmail(s, c, query.appUrl));
+        if (method === 'GET' && sub === 'renewalpreview') return ok(/^m[1-4]$/.test(query.model || '') ? renewModelEmail(s, c, query.model, '', query.appUrl) : renewalEmail(s, c, query.appUrl));
         if (method === 'POST' && sub === 'renewal') {
           const to = String(body.to || c.email || '').trim();
           if (!to) return err(400, 'This customer has no email address.');
-          const m = renewalEmail(s, c, body.appUrl);
+          const m = /^m[1-4]$/.test(body.model || '') ? renewModelEmail(s, c, body.model, '', body.appUrl) : renewalEmail(s, c, body.appUrl);
           const r = await sendEmail(s, to, m.subject, m.html);
           if (r.ok) { markSent(c, 'email'); c.renewalSentFor = c.expiresAt; c.renewalSentAt = Date.now(); await saveCustomers(list); const t = await sentToday(); await store.put(t.k, t.n + 1, 2 * 86400); }
           await log('customer', `Renewal email to ${c.username} <${to}>${r.ok ? '' : ' — failed: ' + r.error}`);
