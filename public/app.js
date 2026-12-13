@@ -6456,9 +6456,10 @@ document.addEventListener('submit', async (e) => { const f = e.target; if (f.dat
 const OPA = { data: null, at: 0, pendingKey: '', hiddenPending: '' };
 function opAlertMount(node) {
   if (matchMedia('(max-width: 600px)').matches) {
-    node.style.cssText = 'position:relative;top:auto;bottom:auto;left:auto;right:auto;inset-inline-start:auto;transform:none;z-index:auto;width:calc(100% - 24px);max-width:560px;margin:8px auto;box-sizing:border-box;animation:none;backdrop-filter:none;-webkit-backdrop-filter:none;background:' + (node.id === 'op-pill' ? '#b91c1c;color:#fff' : '#fff;color:#172b35');
-    const host = document.querySelector('main') || document.getElementById('app');
-    if (host) { host.prepend(node); return; }
+    const pill = node.id === 'op-pill';
+    node.style.cssText = 'position:relative;top:auto;bottom:auto;left:auto;right:auto;inset-inline-start:auto;transform:none;z-index:auto;width:' + (pill ? 'max-content' : 'calc(100% - 24px)') + ';max-width:calc(100% - 24px);margin:6px 12px;box-sizing:border-box;animation:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;background:' + (pill ? '#b91c1c;color:#fff' : '#fff;color:#172b35');
+    const host = document.getElementById('admin-body');
+    if (host) { host.before(node); return; }
   }
   document.body.appendChild(node);
 }
