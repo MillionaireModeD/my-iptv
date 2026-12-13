@@ -50,14 +50,20 @@ test('scheduled public discovery is once per day, limited and suppression surviv
   assert.equal(requests,0);
   await Promise.all([scheduledResearch(event,env,backend),scheduledResearch(event,env,backend)]);
   assert.equal(requests,1);
-  assert.equal(JSON.parse(saved.get('pr:last-directory-run')).added,20);
+  assert.equal(JSON.parse(saved.get('pr:last-directory-run')).staged,20);
+  const auth={actor:'Owner',owner:true,rights:[]};
+  assert.equal(dir.snapshot().leads.length,0);
+  assert.equal(dir.snapshot().reviews.length,20);
+  for(const x of dir.snapshot().reviews){
+    const r=await dir.execute(auth,{action:'verify',id:x.id,proof:'confirmed wholesale test contract',revision:dir.snapshot().revision});
+    assert.ok(!r.error);
+  }
   const snapshot=dir.snapshot();
   assert.equal(snapshot.leads.length,20);
   assert.ok(snapshot.leads.every(x=>x.status==='Pending'&&x.consent==='Unknown'));
-  const auth={actor:'Owner',owner:true,rights:[]};
   const cmd={revision:snapshot.revision,id:snapshot.leads[0].id,action:'optout'};
-  assert.ok(!dir.execute(auth,cmd).error);
-  assert.match(dir.execute(auth,cmd).error,/Refresh/);
+  assert.ok(!(await dir.execute(auth,cmd)).error);
+  assert.match((await dir.execute(auth,cmd)).error,/Refresh/);
   dir.restore(snapshot);
   assert.equal(dir.snapshot().leads.filter(x=>x.status==='Removed').length,1);
   assert.equal(dir.snapshot().leads.length,20);

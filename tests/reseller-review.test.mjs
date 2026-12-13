@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {stageReviews,operate} from '../worker/promotions.js';
+import {initialPromotions} from '../public/promotion-resellers.js';
+test('review results stay private until owner verifies and never imply consent',()=>{
+ const d=initialPromotions(), owner={owner:true,actor:'owner'}, staff={rights:['view','add']};
+ const row={name:'Example',phone:'+12025550100',source:'https://example.org',email:'test@example.org'};
+ assert.equal(stageReviews(d,[row,row]),1);
+ assert.equal(d.leads.length,0);
+ assert.deepEqual(operate(d,staff,{action:'read'}).reviews,[]);
+ const b={action:'verify',revision:d.revision,id:d.reviews[0].id,proof:'verified reseller contract'};
+ assert.throws(()=>operate(d,staff,b));
+ assert.throws(()=>operate(d,owner,{...b,proof:''}));
+ operate(d,owner,b);
+ assert.equal(d.leads[0].consent,'Unknown');
+ assert.equal(d.leads[0].emailAt,undefined);
+ assert.equal(stageReviews(d,[row]),0);
+ const other={...row,phone:'+12025550101',email:'second@example.org'};
+ assert.equal(stageReviews(d,[other]),1);
+ operate(d,owner,{action:'dismiss',revision:d.revision,id:d.reviews[0].id});
+ assert.equal(stageReviews(d,[other]),0);
+});

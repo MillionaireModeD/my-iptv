@@ -243,7 +243,7 @@ export class CampaignLedger extends DurableObject {
 }
 
 import {initialPromotions,bangkok} from '../public/promotion-resellers.js';
-import {operate,addContacts,finishEmail,unsubscribeCredit} from './promotions.js';
+import {operate,stageReviews,addContacts,finishEmail,unsubscribeCredit} from './promotions.js';
 import {discover,translate,supportsSearch,directoryDiscovery} from './research.js';
 
 // All reads and writes for one directory are synchronous SQL transactions.
@@ -270,7 +270,17 @@ export class PromotionDirectory extends DurableObject {
       }
     });
   }
-  execute(user,body){
+  async execute(user,body){
+    if(user.owner && body.action==='read' && !this.read().reviewSeed) {
+      const rows=await this.env.DB.get('pr:review-v1','json').catch(()=>null);
+      const state=this.read();
+      if(Array.isArray(rows) && !state.reviewSeed){
+        stageReviews(state,rows);
+        state.reviewSeed=true;
+        state.revision++;
+        this.save(state);
+      }
+    }
     const d=this.read(),before=d.revision;
     let result;
     try{result=operate(d,user,body)}catch(e){return {error:e.message}}
@@ -302,6 +312,8 @@ export class PromotionDirectory extends DurableObject {
     const ids=new Set(next.leads.filter(c=>c.status!=='Removed').map(c=>c.id));
     next.history=data.history.filter(h=>ids.has(h.lead));
     next.templates=data.templates.map(t=>({...t,approved:false,enabled:false}));
+    next.reviews=live.reviews||data.reviews||[];
+    next.reviewSeed=live.reviewSeed;
     next.revision=live.revision+1;next.runs=live.runs;next.research=live.research;
     this.save(next);
   }
@@ -315,7 +327,7 @@ export class PromotionDirectory extends DurableObject {
     const d=this.read(),run=d.runs.find(r=>r.day===day);
     if(!run||run.status!=='Running')return;
     if(!d.research)error='Paused';
-    if(!error&&rows.length&&d.research)run.added=addContacts(d,rows.slice(0,20),'Daily research',true);
+    if(!error&&rows.length&&d.research)run.staged=stageReviews(d,rows);
     Object.assign(run,details);run.status=error||'Completed';run.verified=rows.length;d.revision++;this.save(d);
     return run;
   }

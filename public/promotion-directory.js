@@ -215,7 +215,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
   function controls(history = false) {
     const keys = history
       ? { name: 'Reseller or ID', agent: 'Agent', country: 'Country', template: 'Promotion' }
-      : { name: 'Name, number or ID', country: 'Country', panel: 'Panel' };
+      : { name: 'Name, email, number or ID', country: 'Country', panel: 'Panel' };
     return `<form data-filter class="card"><div class="grid3">${fields(keys, filter)}${field(history ? 'Contact date' : 'Date added', 'date', filter.date || '', { type: 'date' })}${select('Status', 'status', filter.status, [['', 'Any status'], ...resellerStatuses.map((s) => [s, s])])}</div>${row(btn('filter', 'Apply filters', '', 'primary') + btn('reset', 'Reset'))}</form>`;
   }
   function match(c) {
@@ -226,7 +226,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
           ? bangkok(c.at || Date.parse(c.createdAt)) === v
           : k === 'status'
             ? v === c.status
-            : String(k === 'name' ? [c.name, c.id, c.lead, c.phone, c.whatsapp].join(' ') : c[k] || '')
+            : String(k === 'name' ? [c.name, c.id, c.lead, c.email, c.phone, c.whatsapp].join(' ') : c[k] || '')
                 .toLowerCase()
                 .includes(v.trim().toLowerCase())),
     );
@@ -242,7 +242,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
       )
       .reverse();
     return (
-      controls() +
+      (tab===0 || tab===2 ? '' : controls()) +
       `<p class="small muted">${all.length} records</p>` +
       grid(
         all
@@ -333,11 +333,36 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
       )
     );
   }
+  function readyList() {
+    if (!can('contact') || !can('prepare')) return '';
+    const rows = d.leads.filter(c=>c.status!=='Removed' && match(c) &&
+      d.templates.some(t=>eligible(t,c,d.today))).map(c=>{
+        const wa = c.whatsapp && c.consent==='Opted in';
+        const mail = c.email && c.emailAt && !c.emailOut;
+        if (!wa && !mail) return '';
+        return card(c.name,row((wa ? btn('prepare','WhatsApp · '+c.whatsapp,c.id,true) : '')+
+          (mail ? btn('mail','Email · '+c.email,c.id,true) : '')));
+      }).filter(Boolean);
+    return card('Ready to send · '+rows.length,rows.length ? grid(rows.join('')) :
+      '<p>Requires a verified contact, channel consent and an approved active offer.</p>');
+  }
+  function reviewList() {
+    if (!d.owner) return '';
+    const results = (d.reviews || []).filter(match);
+    return card('Search results · '+results.length+' awaiting verification',
+      '<p>Confirm wholesale reseller activity before adding a contact. Record permission separately for each channel.</p>' +
+      (grid(results.map(c=>card(c.name,
+        '<div style="overflow-wrap:anywhere">'+esc(c.country)+'<br>WhatsApp · '+esc(c.whatsapp||'Unavailable')+
+        '<br>Email · '+esc(c.email||'Unavailable')+'<p><a target="_blank" rel="noopener noreferrer" href="'+esc(c.source)+'">Check source</a></p>'+esc(c.notes)+'</div>'+
+        row('<button class="btn sm" disabled>WhatsApp · locked</button><button class="btn sm" disabled>Email · locked</button>')+
+        row(btn('verify','Verify & add',c.id,true)+btn('dismiss','Remove',c.id))
+      )).join(''))));
+  }
   function research() {
     const r = d.runs[0];
     return card(
       'Daily research · 09:00 Bangkok',
-      `<p>Public network research via PeeringDB or configured OpenAI web search · up to 20 public businesses per day · ${d.research ? 'Scheduled' : 'Paused'}</p><p>${r ? esc(r.day + ' · ' + (r.source || 'Research') + ' · ' + (r.checked == null ? '' : r.checked + ' sites checked · ') + r.status + ' · ' + r.added + ' imported') : 'No run recorded yet.'}</p>` +
+      `<p>Public network research via PeeringDB or configured OpenAI web search · up to 20 public businesses per day · ${d.research ? 'Scheduled' : 'Paused'}</p><p>${r ? esc(r.day + ' · ' + (r.source || 'Research') + ' · ' + (r.checked == null ? '' : r.checked + ' sites checked · ') + r.status + ' · ' + (r.staged ?? r.added ?? 0) + (r.staged == null ? ' imported' : ' new results')) : 'No run recorded yet.'}</p>` +
         (d.owner
           ? row(btn('research', 'Run today’s search') + btn('schedule', d.research ? 'Pause' : 'Enable'))
           : '') +
@@ -356,7 +381,8 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
    ${row((can('add') ? btn('add', 'Add contact', '', true) + btn('import', 'Manual import') : '') + (can('export') ? btn('export', 'Export CSV') : '') + btn('refresh', 'Refresh'))}</div>` +
       (tab === 0
         ? (can('stats') ? report() : '') +
-          research() +
+          research() + controls() + readyList() + reviewList() +
+          card('All active contacts',entries()) +
           card(
             'Follow-ups due',
             d.leads
@@ -372,7 +398,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
               .join('') || empty,
           )
         : tab <= 6
-          ? entries()
+          ? (tab === 2 ? research()+controls()+readyList()+reviewList() : '') + entries()
           : tab === 7
             ? templates()
             : tab === 8
@@ -728,8 +754,16 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
           break;
         case 'schedule':
           return await save('schedule', { enabled: !d.research });
+        case 'verify': {
+          const proof=prompt('What confirms this business resells wholesale IPTV credits? Record your evidence. This does not grant marketing consent.');
+          if(proof) await save(a,{id:k,proof});
+          return;
+        }
+        case 'dismiss':
+          if(confirm('Remove this result and suppress future imports?')) await save(a,{id:k});
+          return;
         case 'research':
-          if (confirm('Use public network research for today’s import?')) await save('research');
+          if (confirm('Run public research and show available results?')) {tab=2; filter={}; await save('research');}
           break;
       }
     } catch (err) {

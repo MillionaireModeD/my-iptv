@@ -84,6 +84,25 @@ function unique(d, x, except) {
     'Duplicate or suppressed phone or email',
   );
 }
+export function visibleReviews(d) {
+  return (d.reviews || []).filter(x => {
+    try { unique(d,x); return true } catch { return false }
+  });
+}
+export function stageReviews(d, rows) {
+  d.reviews = visibleReviews(d);
+  let added = 0;
+  for (const row of rows.slice(0,20)) {
+    try {
+      const x = contact(row);
+      unique(d,x);
+      unique({leads:d.reviews},x);
+      d.reviews.push({...x,id:id()});
+      added++;
+    } catch { /* Skip invalid, duplicate and suppressed results. */ }
+  }
+  return added;
+}
 export function addContacts(d, rows, actor, partial = false) {
   check(Array.isArray(rows) && rows.length > 0 && rows.length <= 200, 'Import 1–200 records');
   let added = 0;
@@ -149,6 +168,7 @@ export function operate(d, user, b) {
       rights,
       research: d.research,
       runs: d.runs,
+      reviews: owner ? visibleReviews(d) : [],
       leads: d.leads.map(({ aliases, open, emailToken, ...c }) => c),
       templates: d.templates.filter(
         (t) => owner || (t.approved && t.enabled && (allow('prepare') || allow('contact') || allow('stats'))),
@@ -169,6 +189,22 @@ export function operate(d, user, b) {
   const ownerOnly = () => check(owner, 'Owner approval required');
   let result = {};
   switch (action) {
+    case 'verify':
+    case 'dismiss': {
+      ownerOnly();
+      const x = visibleReviews(d).find(r => r.id === b.id);
+      check(x, 'Result unavailable');
+      if (action === 'verify') {
+        const proof = clean(b.proof,500);
+        check(proof.length >= 8, 'Record wholesale verification evidence');
+        result.added = addContacts(d,[{...x,notes:x.notes.slice(0,2400)+'\nWholesale verification: '+proof}],actor);
+      } else {
+        d.leads.push(x);
+        suppress(d,x,actor);
+      }
+      d.reviews = visibleReviews(d);
+      break;
+    }
     case 'add':
       need('add');
       result.added = addContacts(d, b.rows, actor);
