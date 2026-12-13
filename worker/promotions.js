@@ -469,3 +469,45 @@ export function unsubscribeCredit(d, token) {
   d.revision++;
   return true;
 }
+
+// Install once per directory. Deleted or edited drafts stay that way.
+export function installPanelOffers(d, packages, currency) {
+  if (d.panelOffersV1) return;
+  const drafts = [offer({
+    title: 'Wholesale quote & subscription management',
+    body: `Wholesale credits for your next renewals
+
+Hello [Reseller Name],
+
+How many IPTV credits do you use each month? We can quote a wholesale package based on your volume.
+
+With the INTPROTO-TV reseller panel, you can track subscriptions, check expiry dates and plan renewals in one place.
+
+Reply with your monthly credit volume and panel name. We’ll send you a package price and explain how to manage your subscriptions.
+
+[Website]`,
+  })];
+  const options = (Array.isArray(packages) && currency === 'USD' ? packages : [])
+    .filter(p => Number.isInteger(+p?.credits) && +p.credits > 0 && +p.credits <= 1e8 &&
+      +p.price >= 1 && +p.price <= 1e9 && Math.abs(p.price*100-Math.round(p.price*100)) < 1e-5);
+  const pack = options.find(p => +p.credits === 20) || options[0];
+  drafts.push(offer({
+    title: 'Credit package & subscription panel · 10% off',
+    quantity: pack?.credits, original: pack?.price, discount: 10,
+    price: pack ? Math.round(pack.price * 90 + 1e-7) / 100 : '',
+    body: `Save [Discount]% on [Credit Quantity] reseller credits
+
+Hello [Reseller Name],
+
+Planning your next round of renewals? Get [Credit Quantity] INTPROTO-TV credits for USD [Promotional Price] instead of USD [Original Price].
+
+Use your reseller panel to see which subscriptions expire soon and plan your renewals.
+
+Reply with CREDITS and your panel name. Our support team will confirm eligibility and the discounted total before you pay.
+
+[Website]`,
+  }));
+  d.templates.unshift(...drafts.map(t=>({...t,id:id(),edition:id(),approved:false,enabled:false})));
+  d.panelOffersV1 = true;
+  d.revision++;
+}

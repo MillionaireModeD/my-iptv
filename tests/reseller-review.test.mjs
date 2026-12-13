@@ -20,3 +20,27 @@ test('review results stay private until owner verifies and never imply consent',
  operate(d,owner,{action:'dismiss',revision:d.revision,id:d.reviews[0].id});
  assert.equal(stageReviews(d,[other]),0);
 });
+
+import {installPanelOffers} from '../worker/promotions.js';
+import {creditMail,renderOffer} from '../public/promotion-resellers.js';
+test('panel offers are one-time drafts with matching WhatsApp and email terms',()=>{
+ const d=initialPromotions(), count=d.templates.length;
+ installPanelOffers(d,[{credits:20,price:499.99}],'USD');
+ const [quote,t]=d.templates;
+ assert.equal(t.price,449.99);
+ assert.equal(t.enabled,false);
+ assert.equal(quote.approved,false);
+ const c={name:'A&B'};
+ const mail=creditMail(t,c,'en','token');
+ assert.equal(mail.message,renderOffer(t,c));
+ assert.match(mail.html,/449.99/);
+ assert.match(mail.html,/A&amp;B/);
+ assert.match(mail.subject,/10% on 20/);
+ assert.doesNotMatch(mail.message,/\[/);
+ d.templates.shift();
+ installPanelOffers(d,[],'USD');
+ assert.equal(d.templates.length,count+1);
+ const empty=initialPromotions();
+ installPanelOffers(empty,[],'USD');
+ assert.throws(()=>operate(empty,{owner:true},{action:'activate',template:empty.templates[1].id,revision:empty.revision,confirm:true}),/Fill all/);
+});

@@ -4093,7 +4093,7 @@ export function createBackend({ directory, researchNow, translateOffer, producti
           if (!isOwner) return err(403,'Owner only');
           try { result=action==='translate'?await translateOffer(s.ai,body):await researchNow(); }
           catch(e){return err(502,e.message)}
-        } else result=await directory.execute(user,{...body,action});
+        } else result=await directory.execute(user,{...body,action},isOwner && action==='read' ? {packages:s.resellerPackages,currency:s.currency} : null);
         if (result.error) return err(result.error==='Permission denied'||result.error==='Owner approval required'?403:400,result.error);
         if(action==='mailsend'){
           const {to,receipt,key,subject,html}=result;
