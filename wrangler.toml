@@ -35,3 +35,6 @@ class_name = "PromotionDirectory"
 [[migrations]]
 tag = "resellers-v1"
 new_sqlite_classes = ["PromotionDirectory"]
+
+[ai]
+binding = "AI"

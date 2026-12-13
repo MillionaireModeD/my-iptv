@@ -32,7 +32,7 @@ test('scheduled public discovery is once per day, limited and suppression surviv
   sql:{exec:(query,...args)=>db.prepare(query).all(...args)},transactionSync:f=>f()
  }},{});
  const saved=new Map(),env={DB:{get:key=>saved.get(key),put:(key,value)=>saved.set(key,value)},PROMOTIONS:{getByName:()=>dir}};
- const backend={getSettings:async()=>({ai:{apiKey:'unit-test-key'}})};
+ const backend={getSettings:async()=>({ai:{apiKey:'sk-00000000000000000000000'}})};
  const event={cron:'0 2 * * *',scheduledTime:Date.parse('2026-12-13T02:00Z')};
  const candidates=Array.from({length:24},(_,i)=>({name:'Example Company',country:'Canada',phone:'+120255501'+String(i).padStart(2,'0'),source:'https://example.org/'+i}));
  const previous=globalThis.fetch;
@@ -50,7 +50,7 @@ test('scheduled public discovery is once per day, limited and suppression surviv
   assert.equal(requests,0);
   await Promise.all([scheduledResearch(event,env,backend),scheduledResearch(event,env,backend)]);
   assert.equal(requests,1);
-  assert.equal(JSON.parse(saved.get('pr:last-run')).added,20);
+  assert.equal(JSON.parse(saved.get('pr:last-directory-run')).added,20);
   const snapshot=dir.snapshot();
   assert.equal(snapshot.leads.length,20);
   assert.ok(snapshot.leads.every(x=>x.status==='Pending'&&x.consent==='Unknown'));

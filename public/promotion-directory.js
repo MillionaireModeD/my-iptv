@@ -329,7 +329,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
     const r = d.runs[0];
     return card(
       'Daily research · 09:00 Bangkok',
-      `<p>OpenAI web search · up to 20 public businesses per day · ${d.research ? 'Scheduled' : 'Paused'}</p><p>${r ? esc(r.day + ' · ' + r.status + ' · ' + r.added + ' imported') : 'No run recorded yet.'}</p>` +
+      `<p>Public network research via PeeringDB or configured OpenAI web search · up to 20 public businesses per day · ${d.research ? 'Scheduled' : 'Paused'}</p><p>${r ? esc(r.day + ' · ' + (r.source || 'Research') + ' · ' + (r.checked == null ? '' : r.checked + ' sites checked · ') + r.status + ' · ' + r.added + ' imported') : 'No run recorded yet.'}</p>` +
         (d.owner
           ? row(btn('research', 'Run today’s search') + btn('schedule', d.research ? 'Pause' : 'Enable'))
           : '') +
@@ -374,7 +374,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
                 : research() +
                   card(
                     'Access and consent',
-                    'Assign Promotion Resellers permissions in Team. View is required. WhatsApp needs both Prepare and Contact. Only owners approve offers or confirm purchases. Opt-outs are suppressed permanently. All prices are USD. Translation sends template text to OpenAI.',
+                    'Assign Promotion Resellers permissions in Team. View is required. WhatsApp needs both Prepare and Contact. Only owners approve offers or confirm purchases. Opt-outs are suppressed permanently. All prices are USD. Translation uses Cloudflare Workers AI. Directory data from PeeringDB.',
                   ));
     root.querySelector('[data-filter]')?.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -649,8 +649,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
         case 'schedule':
           return await save('schedule', { enabled: !d.research });
         case 'research':
-          if (confirm('Use the configured OpenAI web search service for today’s import?'))
-            await save('research');
+          if (confirm('Use public network research for today’s import?')) await save('research');
           break;
       }
     } catch (err) {
