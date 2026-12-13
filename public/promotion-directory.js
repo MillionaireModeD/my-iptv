@@ -261,13 +261,9 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
                     (c.email && !c.emailOut && can('edit')
                       ? btn('emailconsent', 'Email consent', c.id)
                       : '') +
-                    (c.email && c.emailAt && !c.emailOut && can('prepare')
-                      ? btn('mail', 'Credit email', c.id, true)
-                      : '') +
+                    channelButtons(c) +
                     (can('status') ? btn('response', 'Response / status', c.id) : '') +
-                    (can('prepare') && c.consent === 'Opted in'
-                      ? btn('prepare', 'WhatsApp', c.id, true)
-                      : '') +
+
                     (can('contact') || can('edit') ? btn('optout', 'Opt out', c.id) : '') +
                     (can('remove') ? btn('remove', 'Remove', c.id) : ''),
                 ),
@@ -333,6 +329,38 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
       )
     );
   }
+  function channelButtons(c) {
+    if (!can('prepare')) return '';
+    const active = d.templates.some(t => eligible(t,c,d.today));
+    return (c.whatsapp ? btn(active && c.consent === 'Opted in' ? 'prepare' : 'waoffer', 'WhatsApp', c.id, true) : '') +
+      (c.email && !c.emailOut ? btn(active && c.emailAt ? 'mail' : 'emailoffer', 'Credit email', c.id, true) : '');
+  }
+  function previewChannel(contact, email, choice, lang) {
+    const offers = d.templates;
+    if (!offers.length) throw Error('No offers available. Ask the owner to add a credit template.');
+    const t = offers.find(x=>x.id===choice) || offers.find(x=>eligible(x,contact,d.today)) || offers[0];
+    const locale = lang && t[lang] && Object.hasOwn(languages,lang) ? lang : 'en';
+    const mail = creditMail(t,contact,locale,'preview');
+    const reviewing = d.reviews?.some(x=>x.id===contact.id);
+    const consent = email ? contact.emailAt : contact.consent==='Opted in';
+    const channel = email ? 'Email' : 'WhatsApp';
+    const next = reviewing ? btn('verify','Verify & add reseller',contact.id,true)
+      : !consent ? (can('edit') ? btn(email?'emailconsent':'consent','Record '+channel+' consent',contact.id,true) : 'Ask an editor to record consent.')
+      : d.owner && !t.enabled ? btn('activate','Review offer for approval',t.id,true)
+      : 'Check offer dates and eligible panels in Credit Promotion Templates.';
+    const panel=show(channel+' preview · '+esc(contact.name),
+      '<p>'+esc(email?contact.email:contact.whatsapp)+'</p>'+
+      select('Offer','template',t.id,offers.map(x=>[x.id,x.title+(x.enabled?'':' · inactive')]))+
+      select('Language','lang',locale,langOptions.filter(([l])=>l==='en'||t[l]))+
+      '<p class="small muted">Preview only. Sending requires a verified reseller, '+channel+' consent and an approved active offer.</p>'+
+      row(next)+(email?'<iframe title="Credit email preview" sandbox="" style="border:0;width:100%;height:48vh"></iframe>':
+      '<div style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(mail.message)+'</div>'));
+    if(email) panel.querySelector('iframe').srcdoc=mail.html;
+    panel.querySelector('form').onchange = e => {
+      const values=data(e.currentTarget);
+      previewChannel(contact,email,values.template,values.lang);
+    };
+  }
   function readyList() {
     if (!can('contact') || !can('prepare')) return '';
     const rows = d.leads.filter(c=>c.status!=='Removed' && match(c) &&
@@ -354,7 +382,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
       (grid(results.map(c=>card(c.name,
         '<div style="overflow-wrap:anywhere">'+esc(c.country)+'<br>WhatsApp · '+esc(c.whatsapp||'Unavailable')+
         '<br>Email · '+esc(c.email||'Unavailable')+'<p><a target="_blank" rel="noopener noreferrer" href="'+esc(c.source)+'">Check source</a></p>'+esc(c.notes)+'</div>'+
-        row('<button class="btn sm" disabled>WhatsApp · locked</button><button class="btn sm" disabled>Email · locked</button>')+
+        row(channelButtons(c))+
         row(btn('verify','Verify & add',c.id,true)+btn('dismiss','Remove',c.id))
       )).join(''))));
   }
@@ -473,6 +501,9 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
     el.disabled = true;
     try {
       switch (a) {
+        case 'waoffer':
+        case 'emailoffer':
+          return previewChannel(c || d.reviews.find(x=>x.id===k),a==='emailoffer');
         case 'tab':
           tab = +k;
           filter = {};
