@@ -96,8 +96,8 @@ export default {
       }
     }
 
-    if (url.pathname === '/proxy') return proxy(request, url);
-    if (url.pathname === '/img') return image(request, url);
+    if (url.pathname === '/proxy') return proxy(request, url, backend);
+    if (url.pathname === '/img') return image(request, url, backend);
     // Short links for TVs (type in the "Downloader" app): /tv or /apk → Android app
     if (/^\/intprototv\/+$/i.test(url.pathname)) return Response.redirect(url.origin + '/intprototv', 301); // admin sign-in, without the trailing slash
     if (url.pathname === '/tv' || url.pathname === '/apk') return Response.redirect(url.origin + '/apk/INTPROTO-TV.apk', 302);
@@ -117,7 +117,7 @@ export default {
   },
 };
 
-async function proxy(request, url) {
+async function proxy(request, url, backend) {
   const s = await backend.getSettings();
   const t = url.searchParams.get('t');
   const target = url.searchParams.get('u');
@@ -163,7 +163,7 @@ async function proxy(request, url) {
 }
 
 // Channel logos & posters: many are on http:// (blocked in secure pages). Load them here and cache for a week.
-async function image(request, url) {
+async function image(request, url, backend) {
   const target = url.searchParams.get('u') || '';
   let initial;
   try { initial = new URL(target); } catch { return new Response('bad url', { status: 400 }); }
