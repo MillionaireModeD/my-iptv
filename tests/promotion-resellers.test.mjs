@@ -187,3 +187,10 @@ test('public network research checks the actual business website and localizes v
     'Bonjour [Reseller Name]',
   );
 });
+
+test('translation rejects untranslated Arabic and changed variables',async()=>{
+  const body={text:'Hello [Reseller Name] 20%',lang:'ar'};
+  for(const response of [body.text,'مرحبا 20%','مرحبا [Reseller Name] 30%']){
+    await assert.rejects(translate({},body,null,{run:async()=>({response})}));
+  }
+});
