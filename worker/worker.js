@@ -299,8 +299,8 @@ export class PromotionDirectory extends DurableObject {
   }
   begin(day,scheduled=false){
     const d=this.read();
-    if(!d.research||d.runs.some(r=>r.day===day&&((scheduled&&r.version===2)||r.status==='Completed'||(r.status==='Running'&&Date.now()-r.at<300000))))return false;
-    d.runs.unshift({day,version:2,at:Date.now(),status:'Running',added:0});
+    if(!d.research||d.runs.some(r=>r.day===day&&((scheduled&&r.version===3)||r.status==='Completed'||(r.status==='Running'&&Date.now()-r.at<300000))))return false;
+    d.runs.unshift({day,version:3,at:Date.now(),status:'Running',added:0});
     d.runs=d.runs.slice(0,90);this.save(d);return true;
   }
   complete(day,rows,error,details){
@@ -316,7 +316,21 @@ export class PromotionDirectory extends DurableObject {
 export async function scheduledResearch(event,env,backend){
   const at=event.scheduledTime||Date.now();
   const hour=(new Date(at).getUTCHours()+7)%24;
-  if(event.cron!=='0 2 * * *'&&(hour<9||await env.DB.get('pr:last-directory-run')))return;
+  if(event.cron!=='0 2 * * *'){
+    const last=await env.DB.get('pr:last-directory-run','json');
+    const retry=last?.version===2&&last.status==='PeeringDB sites unavailable';
+    if(!retry&&(hour<9||last))return;
+    // A repair check outside the daily window validates sources without inserting contacts.
+    if(retry&&hour<9){
+      let details;
+      try{
+        const {rows,...counts}=await directoryDiscovery(env.AI,bangkok(at));
+        details={...counts,verified:rows.length,status:'Sources checked'};
+      } catch(e){details={status:e.message}}
+      await env.DB.put('pr:last-directory-run',JSON.stringify({day:bangkok(at),at,version:3,diagnostic:true,...details}));
+      return;
+    }
+  }
   await research(env.PROMOTIONS.getByName('owner'),backend.getSettings,env.DB,true,env.AI);
 }
 

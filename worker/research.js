@@ -71,9 +71,20 @@ export async function verifyBusiness(x, sources, request = fetch) {
   return page && validateBusiness(x, page);
 }
 async function fetchPage(source, request) {
-  const u = pageUrl(source);
-  const r = await request(u.href, { redirect: 'error', signal: AbortSignal.timeout(7000) });
-  if (!r.ok || !r.headers.get('content-type')?.includes('text/html')) return;
+  let u = pageUrl(source);
+  let r;
+  for(let hop=0;hop<2;hop++){
+    r=await request(u.href,{redirect:'manual',signal:AbortSignal.timeout(7000)});
+    if(r.status<300||r.status>=400||!r.headers.get('location'))break;
+    await r.body?.cancel();
+    const next=pageUrl(new URL(r.headers.get('location'),u).href);
+    if(next.hostname.replace(/^www\./,'')!==u.hostname.replace(/^www\./,''))return;
+    u=next;
+  }
+  if (!r.ok || !r.headers.get('content-type')?.includes('text/html')) {
+    await r.body?.cancel();
+    return;
+  }
   const reader = r.body.getReader(),
     decoder = new TextDecoder();
   let html = '';
@@ -84,7 +95,7 @@ async function fetchPage(source, request) {
       html += decoder.decode(value, { stream: true });
     }
   } finally {
-    await reader.cancel();
+    await reader.cancel().catch(()=>{});
   }
   const text = html
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
@@ -207,8 +218,10 @@ export async function directoryDiscovery(binding, day, request = fetch) {
     found = [];
   let checked = 0,
     extractionErrors = 0;
+  let failed=0;
   async function inspect(source) {
-    const page = await fetchPage(source, request);
+    let page;
+    try{page=await fetchPage(source,request)}catch{failed++;return}
     if (!page) return;
     checked++;
     if (!businessText(page.text) || !page.text.includes('+')) return;
@@ -227,7 +240,7 @@ export async function directoryDiscovery(binding, day, request = fetch) {
     }
   }
   for (let i = 0; i < urls.length; i += 4) await Promise.allSettled(urls.slice(i, i + 4).map(inspect));
-  if (!checked) throw Error('PeeringDB sites unavailable');
+  if (!checked) throw Error('PeeringDB sites unavailable ('+failed+' fetch failures of '+urls.length+')');
   if (extractionErrors && !found.length) throw Error('PeeringDB extraction failed');
   return { rows: found, source: 'PeeringDB', checked, listings: urls.length, extractionErrors };
 }
