@@ -1,3 +1,4 @@
+import { createResellerLead, normalizeResellerPhone, changeResellerStatus } from './promotion-resellers.js';
 // core.js — shared backend logic.
 // Runs inside the Cloudflare Worker (real mode) and inside the browser (demo mode).
 import { PROMO_TEMPLATES, PROMO_CATEGORIES, promoTemplate } from './promo-templates.js';
@@ -4073,6 +4074,26 @@ export function createBackend({ ledger, store, fetchFn, cacheMs = 0, mode = 'ser
         checkedIn = !!attOpen(await getAtt(), member.id);
         const allow = path === '/api/admin/me' || path === '/api/admin/attendance' || path.startsWith('/api/admin/2fa') || path.startsWith('/api/admin/bylaws') || path === '/api/admin/me/password' || path === '/api/admin/guide';
         if (!checkedIn && !allow) return err(403, 'checkin_required');
+      }
+      if (path === '/api/admin/promotion-resellers') {
+        if (!isOwner) return err(403, 'Owner only');
+        const key = 'promotion-reseller-leads';
+        const leads = (await store.get(key)) || [];
+        if (method === 'GET') return ok({ leads });
+        try {
+          if (method === 'POST') {
+            const lead = createResellerLead(body);
+            if (leads.some(x => x.phone === lead.phone)) return err(409, 'Duplicate or suppressed contact');
+            leads.push(lead);
+          } else if (method === 'PUT') {
+            const phone = normalizeResellerPhone(body.phone);
+            const i = leads.findIndex(x => x.phone === phone);
+            if (i < 0) return err(404, 'Contact not found');
+            leads[i] = changeResellerStatus(leads[i], body.status);
+          } else return err(405, 'Method not allowed');
+        } catch { return err(400, 'Invalid contact or status'); }
+        await store.put(key, leads);
+        return ok({ leads });
       }
       if (R('GET', '/api/admin/diag')) { // owner-only: what devices reported
         if (!isOwner) return err(403, 'Only the owner can see client diagnostics.');
