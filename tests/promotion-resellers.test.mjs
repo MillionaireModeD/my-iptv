@@ -194,3 +194,15 @@ test('translation rejects untranslated Arabic and changed variables',async()=>{
     await assert.rejects(translate({},body,null,{run:async()=>({response})}));
   }
 });
+
+test('only validated HTTPS redirects on the operator domain are followed',async()=>{
+  const {verifyBusiness}=await import('../worker/research.js');
+  const urls=new Set([business.source]);
+  const fetcher=async (url,opts)=>{
+    assert.equal(opts.redirect,'manual');
+    if(url==='https://example.org/')return Response.redirect('https://www.example.org/');
+    return new Response('Example Company Canada licensed IPTV reseller +12025550101',{headers:{'content-type':'text/html'}});
+  };
+  assert.equal((await verifyBusiness(business,urls,fetcher)).website,'https://www.example.org');
+  assert.equal(await verifyBusiness(business,urls,async()=>Response.redirect('https://other.example.org/')),undefined);
+});
