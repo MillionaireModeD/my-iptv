@@ -16,3 +16,18 @@ test('status updates and suppression',()=>{
  assert.throws(()=>changeResellerStatus(lead,'Unknown'));
  assert.throws(()=>changeResellerStatus(changeResellerStatus(lead,'Removed'),'Pending'));
 });
+
+import {creditPromotions,personalizeCreditPromotion,creditPromotionHtml} from '../public/promotion-resellers.js';
+test('five default offers are disabled and require approval',()=>{
+ assert.equal(creditPromotions.length,5);
+ assert.ok(creditPromotions.every(t=>!t.approved&&!t.enabled));
+});
+test('personalization replaces known fields without inventing missing ones',()=>{
+ assert.equal(personalizeCreditPromotion({body:'Hello [Reseller Name] — [Price]'},{'Reseller Name':'Example'}),'Hello Example — [Price]');
+});
+test('HTML email escapes untrusted values and includes opt-out text',()=>{
+ const html=creditPromotionHtml(creditPromotions[0],{'Reseller Name':'<script>alert(1)</script>','Website':'https://intproto-tv.store'});
+ assert.ok(html.includes('&lt;script&gt;'));
+ assert.ok(!html.includes('<script>'));
+ assert.ok(html.includes('opt out'));
+});
