@@ -358,19 +358,25 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
     const consent = email ? contact.emailAt : contact.consent==='Opted in';
     const channel = email ? 'Email' : 'WhatsApp';
     const sent = (email ? contact.sentMail : contact.sentWA)?.includes(t.id);
-    const next = sent ? '<strong>✓ Sent · Choose another offer</strong>' : reviewing ? btn('verify','Verify & add reseller',contact.id,true)
-      : !consent ? (can('edit') ? btn(email?'emailconsent':'consent','Record '+channel+' consent',contact.id,true) : 'Ask an editor to record consent.')
-      : d.owner && !t.enabled ? btn('activate','Review offer for approval',t.id,true)
+    const proceed = (label) => btn('continueoffer',label,contact.id,true);
+    const ready = !reviewing && consent && !sent && eligible(t,contact,d.today);
+    const next = sent ? '<strong>✓ Sent · Choose another offer</strong>'
+      : reviewing ? area('Evidence that this business resells wholesale credits','proof','',2)+proceed('Verify & continue')
+      : !consent ? (can('edit') ? area('When and how they agreed to '+channel+' promotions','proof','',2)+proceed('Confirm '+channel+' opt-in & continue') : 'Ask an editor to record consent.')
+      : ready ? btn(email?'mailpreview':'preview','Review before sending',contact.id,true)
+      : d.owner && !t.enabled ? proceed('Review offer for approval')
       : 'Check offer dates and eligible panels in Credit Promotion Templates.';
     const panel=show(channel+' preview · '+esc(contact.name),
       '<p>'+esc(email?contact.email:contact.whatsapp)+'</p>'+
       select('Offer','template',t.id,offers.map(x=>[x.id,x.title+(x.enabled?'':' · inactive')]))+
       select('Language','lang',locale,langOptions.filter(([l])=>l==='en'||t[l]))+
-      '<p class="small muted">Preview only. Sending requires a verified reseller, '+channel+' consent and an approved active offer.</p>'+
+      '<input type="hidden" name="channel" value="'+channel+'">'+
+      (ready ? '' : '<p class="small muted">Sending requires reseller verification, '+channel+' consent and an approved active offer.</p>')+
       row(next)+(email?'<iframe title="Credit email preview" sandbox="" style="border:0;width:100%;height:48vh"></iframe>':
       '<div style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(mail.message)+'</div>'));
     if(email) panel.querySelector('iframe').srcdoc=mail.html;
     panel.querySelector('form').onchange = e => {
+      if(e.target.tagName!=='SELECT') return;
       const values=data(e.currentTarget);
       previewChannel(contact,email,values.template,values.lang);
     };
@@ -515,6 +521,29 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
     el.disabled = true;
     try {
       switch (a) {
+        case 'continueoffer': {
+          const email=v.channel==='Email';
+          let lead=k;
+          if(!c) {
+            if(!v.proof?.trim() || v.proof.trim().length<8) throw Error('Enter at least 8 characters of verification evidence.');
+            const result=await post('verify',{id:k,proof:v.proof});
+            lead=result.lead;
+          } else if(email ? !c.emailAt : c.consent!=='Opted in') {
+            if(!v.proof?.trim()) throw Error('Record when and how this reseller opted in before continuing.');
+            await post(email?'emailconsent':'consent',{id:k,proof:v.proof,confirm:true});
+          } else {
+            const offer=d.templates.find(x=>x.id===v.template);
+            if(!offer || offer.enabled || !d.owner) throw Error('Check offer eligibility.');
+            const termsText=Object.entries(terms).map(([key,label])=>label+' · '+(offer[key] || '—')).join('\n');
+            const versions=langOptions.filter(([l])=>l==='en'||offer[l]).map(([l])=>renderOffer(offer,c,l));
+            if(!confirm('Approve and enable this offer for all eligible contacts?\n'+termsText+'\n\n'+versions.join('\n\n'))) return;
+            await post('activate',{template:v.template,confirm:true});
+          }
+          await refresh();
+          const target=d.leads.find(x=>x.id===lead && x.status!=='Removed');
+          if(!target) throw Error('Contact unavailable. Refresh the directory.');
+          return previewChannel(target,email,v.template,v.lang);
+        }
         case 'waoffer':
         case 'emailoffer':
           return previewChannel(c || d.reviews.find(x=>x.id===k),a==='emailoffer');
@@ -745,7 +774,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
           );
         }
         case 'preview': {
-          const { message } = await post('preview', { id: k, ...v });
+          const { message } = await post('preview', { id: k, template:v.template, lang:v.lang });
           const html =
             area('Personalized message', 'msgwa', message, 10) +
             row(
@@ -812,6 +841,13 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
           break;
       }
     } catch (err) {
+      if(form && form.isConnected) {
+        const warning=form.querySelector('[role="alert"]') || document.createElement('p');
+        warning.setAttribute('role','alert');
+        warning.textContent=err.message;
+        el.before(warning);
+        warning.scrollIntoView({block:'nearest'});
+      }
       toast(err.message, true);
     } finally {
       el.disabled = false;

@@ -11,7 +11,8 @@ test('review results stay private until owner verifies and never imply consent',
  const b={action:'verify',revision:d.revision,id:d.reviews[0].id,proof:'verified reseller contract'};
  assert.throws(()=>operate(d,staff,b));
  assert.throws(()=>operate(d,owner,{...b,proof:''}));
- operate(d,owner,b);
+ const verified=operate(d,owner,b);
+ assert.equal(verified.lead,d.leads[0].id);
  assert.equal(d.leads[0].consent,'Unknown');
  assert.equal(d.leads[0].emailAt,undefined);
  assert.equal(stageReviews(d,[row]),0);

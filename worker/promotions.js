@@ -211,6 +211,7 @@ export function operate(d, user, b) {
         const proof = clean(b.proof,500);
         check(proof.length >= 8, 'Record wholesale verification evidence');
         result.added = addContacts(d,[{...x,notes:x.notes.slice(0,2400)+'\nWholesale verification: '+proof}],actor);
+        result.lead = d.leads.at(-1).id;
       } else {
         d.leads.push(x);
         suppress(d,x,actor);
