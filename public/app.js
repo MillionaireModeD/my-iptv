@@ -6359,10 +6359,11 @@ const dailyLabels = {
 };
 let campaignBusy = false;
 function campaignButtons(counts) {
-  return `<div style="display:grid;gap:8px;margin-top:10px;min-width:0">
+  return `<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:10px;min-width:0;overflow-wrap:anywhere">
     <strong>Daily Email Campaigns</strong>
-    <small>09:00 Bangkok · Every day</small>
-    ${Object.entries(dailyLabels).map(([kind,label]) => `<button class="btn sm primary" style="white-space:normal;height:auto;min-width:0;overflow-wrap:anywhere" data-act="daily-send" data-kind="${kind}" ${!counts[kind] || campaignBusy ? 'disabled' : ''}>${label} (${counts[kind]})</button>
+    <small>Daily reminder · 09:00 Bangkok</small>
+    <small>Live customer list · Sends now and updates today’s task</small>
+    ${Object.entries(dailyLabels).map(([kind,label]) => `<button class="btn sm primary" style="white-space:normal;height:auto;min-width:0;overflow-wrap:anywhere;width:100%;padding-inline:4px" data-act="daily-send" data-kind="${kind}" ${!counts[kind] || campaignBusy ? 'disabled' : ''}>${label} (${counts[kind]})</button>
     <small>${{renew:'Next 7 days · Models 1–4',trial:'50% OFF',expired:'New Year 2027 Gift · 40% OFF'}[kind]}</small>`).join('')}
     ${counts.held ? '<small>'+counts.held+' in progress or awaiting delivery verification</small>' : ''}
     </div>`;
@@ -6378,7 +6379,7 @@ async function dailySend(el) {
     if (!ids.length) return toast('No eligible recipients.');
     const offer = kind === 'renew' ? 'Renewal models 1–4' : kind === 'trial' ? 'Trial · 50% OFF' : 'New Year 2027 Gift · 40% OFF';
     if (percent !== {renew:0,trial:50,expired:40}[kind]) throw Error('Discount mismatch');
-    if (!confirm(offer+'\n'+(percent ? 'Confirm support will honor this discount.\n' : '')+'Send to '+ids.length+' eligible recipients now? Keep this page open until complete.')) return;
+    if (!confirm(offer+'\n'+(percent ? 'Confirm support will honor this discount.\n' : '')+'Send to '+ids.length+' currently eligible recipients now? This updates today’s task. Keep this page open until complete.')) return;
     el.disabled = true;
     for (const id of ids) {
       el.textContent = 'Sending · '+sent+' / '+ids.length;
@@ -6392,7 +6393,7 @@ async function dailySend(el) {
 }
 function opBlockRow(b, row, r, compact = false) {
   const can = row.date <= r.today; const late = b.past && !b.done;
-  const daily = b.id === 'routine26-renew' && row.date === r.today && r.campaigns;
+  const daily = b.id === 'routine26-renew' && r.campaigns;
   const chk = daily ? (b.done ? '<span class="pill">✓ Done</span>' : '') : `<label class="wp-check" title="${can ? 'Done?' : 'Future day'}"><input type="checkbox" data-act="op-check" data-date="${row.date}" data-id="${esc(b.id)}" ${b.done ? 'checked' : ''} ${can ? '' : 'disabled'}>${compact ? '' : `<span>${b.done ? '✓ Done' : 'Done?'}</span>`}</label>`;
   const tools = `<span class="op-tools"><button class="btn sm ghost" data-act="op-edit" data-date="${row.date}" data-id="${esc(b.id)}" title="Edit">✏️</button><button class="btn sm ghost" data-act="op-dup" data-date="${row.date}" data-id="${esc(b.id)}" title="Duplicate">⧉</button><button class="btn sm ghost" data-act="op-del" data-date="${row.date}" data-id="${esc(b.id)}" title="Delete">🗑</button></span>`;
   if (compact) return `<div class="op-mini ${b.done ? 'wp-done' : ''} ${b.now ? 'wp-now' : ''} ${late ? 'op-late' : ''}">${chk}<div style="flex:1;min-width:0"><b>${esc(b.start)}</b> ${esc(b.icon)} ${esc(b.title)}${daily ? campaignButtons(daily) : ''}</div><button class="btn sm ghost"  data-act="op-edit" data-date="${row.date}" data-id="${esc(b.id)}" title="Edit">✏️</button></div>`;
@@ -6422,7 +6423,7 @@ function opWeekCard(r) {
 function opMonthCard(r) {
   const m = OP.month; const cells = r.rows.map((row) => { const out = row.date.slice(0, 7) !== m; const p = row.total ? Math.round((row.done / row.total) * 100) : 0; const meet = row.blocks.find((b) => b.id === 'meet');
     return `<a class="op-day ${out ? 'op-out' : ''} ${row.date === r.today ? 'op-today' : ''} ${row.date < r.first || row.date > r.last ? 'op-off' : ''}" data-act="op-open" data-d="${row.date}"><div class="row" style="justify-content:space-between"><b>${Number(row.date.slice(8))}</b><span class="small ${p >= 100 ? 'ok' : ''}">${row.date <= r.today && row.date >= r.since ? p + '%' : ''}</span></div>
-      <div class="op-dbar"><i style="width:${p}%"></i></div>${meet ? '<div class="small op-meet">🎉 Meet Party ' + esc(meet.start) + '</div>' : ''}${row.holidays.map((h) => `<div class="small op-hol">🏖️ ${esc(h.name)}</div>`).join('')}<div class="small muted op-cnt">${row.total} activities${row.apiLinked ? ` · 🔑 ${row.apiLinked}` : ''}</div></a>`; }).join('');
+      <div class="op-dbar"><i style="width:${p}%"></i></div>${r.campaigns && row.blocks.some(b=>b.id==='routine26-renew') ? '<span title="Daily Email Campaigns" aria-label="Daily Email Campaigns">📧</span>' : ''}${meet ? '<div class="small op-meet">🎉 Meet Party ' + esc(meet.start) + '</div>' : ''}${row.holidays.map((h) => `<div class="small op-hol">🏖️ ${esc(h.name)}</div>`).join('')}<div class="small muted op-cnt">${row.total} activities${row.apiLinked ? ` · 🔑 ${row.apiLinked}` : ''}</div></a>`; }).join('');
   const pad = r.rows.length ? '<div></div>'.repeat((r.rows[0].wd + 6) % 7) : '';
   return `<div class="card"><h3 style="margin-top:0">🗓️ ${opMonthName(m)}</h3><div class="op-month">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<div class="op-wdh">${d}</div>`).join('')}${pad}${cells}</div><p class="small muted" style="margin-bottom:0">Tap a day to open it, check off activities and edit them.</p></div>`;
 }
