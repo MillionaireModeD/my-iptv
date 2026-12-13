@@ -48,7 +48,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
-    const backend = createBackend({ ledger: env.CAMPAIGNS.getByName('owner'), store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
+    const directory = env.PROMOTIONS.getByName('owner');
+    const backend = createBackend({ directory, researchNow:()=>research(directory,backend.getSettings,env.DB), translateOffer:translate,
+      production: !['localhost','127.0.0.1','[::1]'].includes(url.hostname), ledger: env.CAMPAIGNS.getByName('owner'), store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
 
     // Same-domain app downloads: keep the browser on intproto-tv.store and stream release files as attachments.
     const downloads = {
@@ -113,6 +115,8 @@ export default {
   async scheduled(event, env, ctx) {
     const backend = createBackend({ ledger: env.CAMPAIGNS.getByName('owner'), store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
     // '0 2 * * *' = the daily job; the 15-minute one = shift reminders for the team
+    // On first deployment, use the next existing tick if today's 09:00 run was missed.
+    if(event.cron==='0 2 * * *'||event.cron==='*/5 * * * *')ctx.waitUntil(scheduledResearch(event,env,backend));
     ctx.waitUntil(event.cron === '0 2 * * *' ? backend.daily() : event.cron === '*/5 * * * *' ? backend.ownerAlerts() : backend.tick());
   },
 };
@@ -236,4 +240,94 @@ export class CampaignLedger extends DurableObject {
     if (accepted) this.sql.exec("UPDATE sends SET sent=? WHERE id=?", Date.now(), id);
     else this.sql.exec("DELETE FROM sends WHERE id=? AND sent IS NULL", id);
   }
+}
+
+import {initialPromotions,bangkok} from '../public/promotion-resellers.js';
+import {operate,addContacts} from './promotions.js';
+import {discover,translate} from './research.js';
+
+// All reads and writes for one directory are synchronous SQL transactions.
+// Split serialized data into bounded chunks to stay below SQLite's row limit.
+export class PromotionDirectory extends DurableObject {
+  constructor(ctx,env){
+    super(ctx,env);
+    this.sql=ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS directory (part INTEGER PRIMARY KEY, data TEXT NOT NULL)');
+  }
+  read(){
+    const chunks=[...this.sql.exec('SELECT data FROM directory ORDER BY part')];
+    return chunks.length?JSON.parse(chunks.map(x=>x.data).join('')):initialPromotions();
+  }
+  save(d){
+    const text=JSON.stringify(d);
+    this.ctx.storage.transactionSync(()=>{
+      this.sql.exec('DELETE FROM directory');
+      for(let i=0;i<text.length;){
+        let end=Math.min(text.length,i+250000);
+        if(/[\uD800-\uDBFF]/.test(text[end-1]))end--;
+        this.sql.exec('INSERT INTO directory VALUES (?,?)',i,text.slice(i,end));
+        i=end;
+      }
+    });
+  }
+  execute(user,body){
+    const d=this.read(),before=d.revision;
+    let result;
+    try{result=operate(d,user,body)}catch(e){return {error:e.message}}
+    if(before!==d.revision)this.save(d);
+    return result;
+  }
+  snapshot(){return this.read()}
+  restore(data){
+    const live=this.read();
+    if(!['templates','history','leads','runs'].every(k=>Array.isArray(data[k])))throw Error('Invalid reseller backup');
+    // Suppression survives restoring older snapshots. Require fresh opt-in and approval.
+    const removed=[...live.leads,...data.leads].filter(c=>c.status==='Removed');
+    const blocked=new Set(removed.flatMap(c=>c.aliases||[]));
+    const next=initialPromotions();
+    next.leads=[...new Map(removed.map(c=>[c.id,c])).values()];
+    for(const c of data.leads){
+      if(c.status==='Removed'||[c.phone,c.whatsapp,...(c.aliases||[])].some(n=>blocked.has(n)))continue;
+      addContacts(next,[c],'restore');
+      Object.assign(next.leads.at(-1),{...c,open:null,consent:'Unknown'});
+    }
+    const ids=new Set(next.leads.filter(c=>c.status!=='Removed').map(c=>c.id));
+    next.history=data.history.filter(h=>ids.has(h.lead));
+    next.templates=data.templates.map(t=>({...t,approved:false,enabled:false}));
+    next.revision=live.revision+1;next.runs=live.runs;next.research=live.research;
+    this.save(next);
+  }
+  begin(day,scheduled=false){
+    const d=this.read();
+    if(!d.research||d.runs.some(r=>r.day===day&&(scheduled||r.status==='Completed'||(r.status==='Running'&&Date.now()-r.at<300000))))return false;
+    d.runs.unshift({day,at:Date.now(),status:'Running',added:0});
+    d.runs=d.runs.slice(0,90);this.save(d);return true;
+  }
+  complete(day,rows,error){
+    const d=this.read(),run=d.runs.find(r=>r.day===day);
+    if(!run||run.status!=='Running')return;
+    if(!d.research)error='Paused';
+    if(!error&&rows.length&&d.research)run.added=addContacts(d,rows.slice(0,20),'Daily research',true);
+    run.status=error||'Completed';run.verified=rows.length;d.revision++;this.save(d);
+    return run;
+  }
+}
+
+export async function scheduledResearch(event,env,backend){
+  const at=event.scheduledTime||Date.now();
+  const hour=(new Date(at).getUTCHours()+7)%24;
+  if(event.cron!=='0 2 * * *'&&(hour<9||await env.DB.get('pr:last-run')))return;
+  await research(env.PROMOTIONS.getByName('owner'),backend.getSettings,env.DB,true);
+}
+
+async function research(directory,settings,kv,scheduled=false){
+  const day=bangkok();
+  if(!await directory.begin(day,scheduled))return {skipped:true};
+  let rows=[],error='';
+  try{rows=await discover((await settings()).ai,day)}
+  catch(e){error=/^(Configure OpenAI|Research or translation provider HTTP|No attributable)/.test(e.message)?e.message:'Research unavailable or invalid response'}
+  const run=await directory.complete(day,rows,error);
+  if(run)await kv.put('pr:last-run',JSON.stringify({...run,scheduled}));
+  console.log('Promotion Resellers',run?.status,run?.added);
+  return {run};
 }

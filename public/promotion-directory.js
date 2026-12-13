@@ -1,0 +1,664 @@
+import {
+  bangkok,
+  eligible,
+  languages,
+  renderOffer,
+  resellerStatuses,
+  variables,
+} from './promotion-resellers.js';
+
+const sections = [
+  'Overview',
+  'Daily New Resellers',
+  'All Resellers',
+  'Accepted Resellers',
+  'Refused Resellers',
+  'On Trial',
+  'Removed Contacts',
+  'Credit Promotion Templates',
+  'Promotion History',
+  'Statistics',
+  'Settings',
+];
+const labels = {
+  name: 'Business name',
+  phone: 'International phone (+…)',
+  whatsapp: 'Public WhatsApp (+…)',
+  country: 'Country',
+  panel: 'Verified panel',
+  source: 'Source URL (HTTPS)',
+  email: 'Email',
+  website: 'Website (HTTPS)',
+  notes: 'Notes',
+  follow: 'Next follow-up',
+};
+const terms = {
+  title: 'Template name',
+  discount: 'Discount % (5–50)',
+  quantity: 'Buy / credit quantity',
+  bonus: 'Get / bonus credits',
+  duration: 'Trial duration',
+  original: 'Original price (USD)',
+  price: 'Promotional price (USD)',
+  start: 'Starts',
+  end: 'Expires',
+  panels: 'Eligible panels, comma separated (blank for all)',
+};
+const langOptions = Object.entries(languages);
+const data = (form) => Object.fromEntries(new FormData(form));
+const fmt = (at) =>
+  at
+    ? new Date(at).toLocaleString('en-GB', {
+        timeZone: 'Asia/Bangkok',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+    : '—';
+const pct = (n, total) => (total ? Math.round((n * 1000) / total) / 10 + '%' : '—');
+export function periodStart(day, range) {
+  const date = new Date(day + 'T00:00Z');
+  if (range === 'Daily') return day;
+  if (range === 'Weekly') {
+    date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+    return date.toISOString().slice(0, 10);
+  }
+  if (range === 'Monthly') return day.slice(0, 7) + '-01';
+  if (range === 'Yearly') return day.slice(0, 4) + '-01-01';
+  return '';
+}
+export function metrics(d, period) {
+  const start = periodStart(d.today, period);
+  const leads = d.leads.filter((c) => bangkok(Date.parse(c.createdAt)) >= start);
+  const active = leads.filter((c) => c.status !== 'Removed');
+  const sends = d.history.filter((h) => bangkok(h.at) >= start);
+  const sales = d.history.filter((h) => h.purchased && bangkok(h.purchased) >= start);
+  const count = (s) => leads.filter((c) => c.status === s).length;
+  const money = (n) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+  return {
+    leads,
+    active,
+    sends,
+    values: {
+      'New today': leads.filter((c) => bangkok(Date.parse(c.createdAt)) === d.today).length,
+      'Active contacts': active.length,
+      Pending: count('Pending'),
+      Accepted: count('Accepted'),
+      Refused: count('Refused'),
+      'On trial': count('On trial'),
+      Removed: count('Removed'),
+      'Promotions sent': sends.length,
+      'Confirmed purchases': sales.length,
+      'Conversion rate': pct(sends.filter((h) => h.purchased).length, sends.length),
+      'Acceptance rate': pct(count('Accepted'), active.length),
+      ...(d.owner
+        ? {
+            Revenue: money(sales.reduce((n, h) => n + h.amount, 0)),
+            Profit: money(sales.reduce((n, h) => n + h.amount - h.cost, 0)),
+          }
+        : {}),
+    },
+  };
+}
+export function csv(rows) {
+  const keys = ['id', ...Object.keys(labels), 'status', 'consent', 'createdAt', 'last', 'response'];
+  const cell = (v) => {
+    let s = String(v ?? '');
+    if (/^\s*[=+@-]/.test(s)) s = "'" + s;
+    return '"' + s.replaceAll('"', '""') + '"';
+  };
+  return (
+    '\uFEFF' +
+    [keys, ...rows.map((c) => keys.map((k) => c[k]))].map((r) => r.map(cell).join(',')).join('\r\n')
+  );
+}
+export async function openDirectory(root, { api, modal, closeModal, toast, field, esc, download }) {
+  const url = '/api/admin/promotion-resellers';
+  let d,
+    tab = 0,
+    filter = {},
+    period = 'All time';
+  const can = (k) => d.owner || d.rights.includes(k);
+  const post = (action, p = {}) => api('POST', url, { action, revision: d.revision, ...p });
+  const btn = (action, text, key = '', primary = false) =>
+    `<button type="button" class="btn sm ${primary ? 'primary' : ''}" data-pr="${action}" data-key="${esc(key)}">${esc(text)}</button>`;
+  const select = (title, key, v, options) => field(title, key, v, { type: 'select', options });
+  const area = (name, key, v = '', rows = 3) => field(name, key, v, { type: 'textarea', rows });
+  const fields = (map, item) =>
+    Object.entries(map)
+      .map(([k, label]) =>
+        k === 'notes'
+          ? area(label, k, item[k])
+          : field(label, k, item[k] ?? '', {
+              type: ['start', 'end', 'follow'].includes(k) ? 'date' : 'text',
+            }),
+      )
+      .join('');
+  const row = (html) => `<div class="row" style="gap:8px;flex-wrap:wrap;margin:10px 0">${html}</div>`;
+  const card = (title, html) =>
+    `<section class="card" style="min-width:0;overflow-wrap:anywhere"><h3>${esc(title)}</h3>${html}</section>`;
+  const grid = (html) =>
+    `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px">${html}</div>`;
+  const empty = '<p class="muted">No matching records.</p>';
+  const show = (title, html) => {
+    const el = modal(title, '<form style="min-width:0;overflow-wrap:anywhere">' + html + '</form>', {
+      wide: true,
+    });
+    el.querySelector('form').onsubmit = (e) => e.preventDefault();
+    el.onclick = handle;
+    return el;
+  };
+  async function refresh() {
+    d = await api('GET', url);
+    draw();
+  }
+  async function save(action, b) {
+    const r = await post(action, b);
+    closeModal();
+    await refresh();
+    toast(
+      r.run?.status || (r.skipped ? 'Already run today or paused' : r.added ? r.added + ' added' : 'Saved'),
+    );
+  }
+  function chart(title, items, key, conversion = false) {
+    const groups = new Map();
+    for (const item of items) {
+      const k = key(item) || 'Unspecified';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(item);
+    }
+    const list = [...groups].map(([k, v]) => [
+      k,
+      conversion ? Math.round((100 * v.filter((h) => h.purchased).length) / v.length) : v.length,
+    ]);
+    if (title === 'Reseller growth') list.sort().reverse();
+    else list.sort((a, b) => b[1] - a[1]);
+    const max = conversion ? 100 : Math.max(1, ...list.map((x) => x[1]));
+    return card(
+      title,
+      list
+        .slice(0, 12)
+        .map(
+          ([k, n]) =>
+            `<div style="margin:10px 0"><b style="float:right">${n}${conversion ? '%' : ''}</b>${esc(k)}<div class="wp-bar"><i style="width:${(100 * n) / max}%"></i></div></div>`,
+        )
+        .join('') || empty,
+    );
+  }
+  function report() {
+    const { values, leads, active, sends } = metrics(d, tab === 0 ? 'All time' : period);
+    return (
+      (tab === 9
+        ? row(
+            ['Daily', 'Weekly', 'Monthly', 'Yearly', 'All time']
+              .map((p) => btn('period', p, p, p === period))
+              .join(''),
+          )
+        : '') +
+      '<div class="stats">' +
+      Object.entries(values)
+        .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`)
+        .join('') +
+      '</div>' +
+      (tab === 9
+        ? '<p class="small muted">Bangkok dates. Status and acceptance use contacts added in the period. Conversion uses confirmed purchases per promotion sent. Sales totals use purchase confirmation dates.</p>' +
+          grid(
+            chart('Reseller growth', leads, (x) => bangkok(Date.parse(x.createdAt))) +
+              chart('Promotion performance', sends, (x) => x.template) +
+              chart('Countries', active, (x) => x.country) +
+              chart('IPTV panels', active, (x) => x.panel) +
+              chart('Conversion rates', sends, (x) => x.template, true),
+          )
+        : '')
+    );
+  }
+  function controls(history = false) {
+    const keys = history
+      ? { name: 'Reseller or ID', agent: 'Agent', country: 'Country', template: 'Promotion' }
+      : { name: 'Name, number or ID', country: 'Country', panel: 'Panel' };
+    return `<form data-filter class="card"><div class="grid3">${fields(keys, filter)}${field(history ? 'Contact date' : 'Date added', 'date', filter.date || '', { type: 'date' })}${select('Status', 'status', filter.status, [['', 'Any status'], ...resellerStatuses.map((s) => [s, s])])}</div>${row(btn('filter', 'Apply filters', '', 'primary') + btn('reset', 'Reset'))}</form>`;
+  }
+  function match(c) {
+    return Object.entries(filter).every(
+      ([k, v]) =>
+        !v ||
+        (k === 'date'
+          ? bangkok(c.at || Date.parse(c.createdAt)) === v
+          : k === 'status'
+            ? v === c.status
+            : String(k === 'name' ? [c.name, c.id, c.lead, c.phone, c.whatsapp].join(' ') : c[k] || '')
+                .toLowerCase()
+                .includes(v.trim().toLowerCase())),
+    );
+  }
+  function entries() {
+    const status = ['', '', '', 'Accepted', 'Refused', 'On trial', 'Removed'][tab];
+    const all = d.leads
+      .filter(
+        (c) =>
+          (status ? c.status === status : c.status !== 'Removed') &&
+          (tab !== 1 || bangkok(Date.parse(c.createdAt)) === d.today) &&
+          match(c),
+      )
+      .reverse();
+    return (
+      controls() +
+      `<p class="small muted">${all.length} records</p>` +
+      grid(
+        all
+          .map((c) => {
+            if (c.status === 'Removed') return card('Suppressed', esc(c.id) + ' · ' + fmt(c.removedAt));
+            return card(
+              c.name,
+              `<span class="pill">${esc(c.status)}</span> · ${esc(c.consent)}<p class="small muted">${esc(c.id)}<br>Added ${fmt(c.createdAt)} · ${esc(c.country)} · ${esc(c.panel)}</p>
+   <b>${esc(c.phone)}</b><br>WhatsApp ${esc(c.whatsapp || '—')}<br>${esc(c.email)}
+   <p><a href="${esc(c.source)}" target="_blank" rel="noopener noreferrer">Source</a> · ${esc(c.website)}</p>
+   <p>${esc(c.notes)}<br>${esc(c.response || '')}</p>${c.responses?.length ? '<details><summary>Response history</summary>' + c.responses.map((r) => '<p>' + fmt(r.at) + ' · ' + esc(r.actor) + ' · ' + esc(r.status) + '<br>' + esc(r.response) + '</p>').join('') + '</details>' : ''}<div class="small">Last contact ${fmt(c.last)}<br>Follow-up ${esc(c.follow || '—')}</div>` +
+                row(
+                  (can('edit')
+                    ? btn('edit', 'Edit', c.id) + (c.whatsapp ? btn('consent', 'Consent', c.id) : '')
+                    : '') +
+                    (can('status') ? btn('response', 'Response / status', c.id) : '') +
+                    (can('prepare') && c.consent === 'Opted in'
+                      ? btn('prepare', 'WhatsApp', c.id, true)
+                      : '') +
+                    (can('contact') || can('edit') ? btn('optout', 'Opt out', c.id) : '') +
+                    (can('remove') ? btn('remove', 'Remove', c.id) : ''),
+                ),
+            );
+          })
+          .join('') || empty,
+      )
+    );
+  }
+  function history() {
+    return (
+      controls(true) +
+      grid(
+        d.history
+          .filter(match)
+          .map((h) =>
+            card(
+              h.name + ' · ' + h.template,
+              `<div class="small muted">${esc(h.lead)}<br>${fmt(h.at)} · ${esc(h.agent)} · ${esc(h.country)}</div>
+   <p>${esc(h.status)} · ${h.discount ? esc(h.discount) + '% off' : 'Custom terms'} · ${esc(h.quantity || '—')} credits · ${esc(h.bonus || 0)} bonus</p>
+   ${esc(h.response || '')}<br>${esc(h.notes || '')}<p>Follow-up ${esc(h.follow || '—')}</p>` +
+                row(
+                  (can('status') && h.status !== 'Removed' ? btn('reply', 'Record response', h.id) : '') +
+                    (h.purchased
+                      ? 'Purchased' + (d.owner ? ' · $' + esc(h.amount) + ' · cost $' + esc(h.cost) : '')
+                      : d.owner
+                        ? btn('purchase', 'Confirm purchase', h.id)
+                        : ''),
+                ),
+            ),
+          )
+          .join('') || empty,
+      )
+    );
+  }
+  function templates() {
+    return (
+      (d.owner ? row(btn('new', 'New template', '', true)) : '') +
+      grid(
+        d.templates
+          .map((t) =>
+            card(
+              t.title,
+              `<span class="pill">${t.enabled ? 'Enabled' : t.approved ? 'Disabled' : 'Draft · approval required'}</span><p>${esc(t.start || 'Any date')} – ${esc(t.end || 'No expiry')} · ${esc(t.panels || 'All panels')}</p><p>${esc(t.body.slice(0, 140))}…</p>` +
+                row(
+                  btn('inspect', 'Preview', t.id) +
+                    (d.owner
+                      ? btn('template', 'Edit', t.id) +
+                        btn('duplicate', 'Duplicate', t.id) +
+                        btn(
+                          t.enabled ? 'disable' : 'activate',
+                          t.enabled ? 'Disable' : 'Approve & enable',
+                          t.id,
+                          true,
+                        ) +
+                        btn('delete', 'Delete', t.id)
+                      : ''),
+                ),
+            ),
+          )
+          .join('') || empty,
+      )
+    );
+  }
+  function research() {
+    const r = d.runs[0];
+    return card(
+      'Daily research · 09:00 Bangkok',
+      `<p>OpenAI web search · up to 20 public businesses per day · ${d.research ? 'Scheduled' : 'Paused'}</p><p>${r ? esc(r.day + ' · ' + r.status + ' · ' + r.added + ' imported') : 'No run recorded yet.'}</p>` +
+        (d.owner
+          ? row(btn('research', 'Run today’s search') + btn('schedule', d.research ? 'Pause' : 'Enable'))
+          : '') +
+        (tab === 10
+          ? d.runs
+              .slice(1)
+              .map((x) => `<p>${esc(x.day)} · ${esc(x.status)} · ${x.added} added</p>`)
+              .join('')
+          : ''),
+    );
+  }
+  function draw() {
+    root.innerHTML =
+      `<div class="card"><div class="small muted">RESELLER · ${d.today} · Asia/Bangkok</div>
+   <h2>${sections[tab]}</h2>${row(sections.map((s, i) => ((i === 9 && !can('stats')) || (i === 7 && !can('prepare')) ? '' : btn('tab', s, i, i === tab))).join(''))}
+   ${row((can('add') ? btn('add', 'Add contact', '', true) + btn('import', 'Manual import') : '') + (can('export') ? btn('export', 'Export CSV') : '') + btn('refresh', 'Refresh'))}</div>` +
+      (tab === 0
+        ? (can('stats') ? report() : '') +
+          research() +
+          card(
+            'Follow-ups due',
+            d.leads
+              .filter((c) => c.status !== 'Removed' && c.follow && c.follow <= d.today)
+              .map((c) =>
+                row(
+                  esc(c.name) +
+                    ' · ' +
+                    esc(c.follow) +
+                    (can('status') ? btn('response', 'Update', c.id) : ''),
+                ),
+              )
+              .join('') || empty,
+          )
+        : tab <= 6
+          ? entries()
+          : tab === 7
+            ? templates()
+            : tab === 8
+              ? history()
+              : tab === 9
+                ? report()
+                : research() +
+                  card(
+                    'Access and consent',
+                    'Assign Promotion Resellers permissions in Team. View is required. WhatsApp needs both Prepare and Contact. Only owners approve offers or confirm purchases. Opt-outs are suppressed permanently. All prices are USD. Translation sends template text to OpenAI.',
+                  ));
+    root.querySelector('[data-filter]')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      filter = data(e.target);
+      draw();
+    });
+  }
+
+  function editor(t = {}) {
+    show(
+      'Credit promotion',
+      `<div class="grid2">${fields(terms, t)}</div>
+   <p class="small muted">Saving resets approval. Include the variables you need in your text.</p>
+   <p class="small">${Object.keys(variables({}, {}))
+     .map((k) => '[' + k + ']')
+     .join(' · ')}</p>` +
+        langOptions
+          .map(
+            ([l, n]) =>
+              area(n, l === 'en' ? 'body' : l, t[l === 'en' ? 'body' : l] || '', 6) +
+              btn('translate', 'Translate to ' + n, l),
+          )
+          .join('') +
+        row(btn('draft', 'Preview') + btn('saveTemplate', 'Save draft', t.id || '', true)),
+    );
+  }
+  const sample = {
+    name: '[Reseller Name]',
+    country: '[Country]',
+    panel: '[Panel Name]',
+    whatsapp: '[WhatsApp Number]',
+  };
+  function response(c, h) {
+    show(
+      'Confirmed response',
+      select(
+        'Status',
+        'status',
+        c.status,
+        resellerStatuses
+          .filter((s) => s !== 'Removed' && (s !== 'On trial' || can('trials')))
+          .map((s) => [s, s]),
+      ) +
+        area('Reseller’s response', 'response') +
+        field('Next follow-up', 'follow', c.follow || '', { type: 'date' }) +
+        area('Contact history notes', 'notes', h?.notes || '') +
+        btn('saveResponse', 'Confirm response', c.id, true) +
+        `<input type="hidden" name="history" value="${esc(h?.id || '')}">`,
+    );
+  }
+  async function handle(e) {
+    const el = e.target.closest('[data-pr]');
+    if (!el || el.disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const { pr: a, key: k } = el.dataset;
+    const form = el.closest('form'),
+      v = form ? data(form) : {};
+    const c = d.leads.find((x) => x.id === k),
+      t = d.templates.find((x) => x.id === k),
+      h = d.history.find((x) => x.id === k);
+    el.disabled = true;
+    try {
+      switch (a) {
+        case 'tab':
+          tab = +k;
+          filter = {};
+          return draw();
+        case 'period':
+          period = k;
+          return draw();
+        case 'refresh':
+          return await refresh();
+        case 'filter':
+          filter = v;
+          return draw();
+        case 'reset':
+          filter = {};
+          return draw();
+        case 'export':
+          return download(
+            'promotion-resellers-' + d.today + '.csv',
+            csv((await post('export')).rows.filter(match)),
+            'text/csv;charset=utf-8',
+          );
+        case 'add':
+        case 'edit':
+          return show(
+            c ? 'Edit contact' : 'New reseller',
+            '<div class="grid2">' +
+              fields(labels, c || {}) +
+              '</div>' +
+              btn('saveContact', 'Save contact', k, true),
+          );
+        case 'saveContact':
+          return await (k ? save('edit', { id: k, fields: v }) : save('add', { rows: [v] }));
+        case 'import':
+          return show(
+            'Import business contacts',
+            '<p>Paste tab-separated rows from a spreadsheet in this order. No header. Up to 200 rows. Name, international phone and HTTPS source required. All start Pending.</p>' +
+              area(
+                'Name · Phone · Source · Country · WhatsApp · Email · Website · Panel · Notes',
+                'rows',
+                '',
+                8,
+              ) +
+              btn('importRows', 'Import as pending', '', true),
+          );
+        case 'importRows':
+          return await save('add', {
+            rows: v.rows
+              .trim()
+              .split(/\r?\n/)
+              .map((line) =>
+                Object.fromEntries(
+                  line
+                    .split('\t')
+                    .map((s, i) => [
+                      [
+                        'name',
+                        'phone',
+                        'source',
+                        'country',
+                        'whatsapp',
+                        'email',
+                        'website',
+                        'panel',
+                        'notes',
+                      ][i],
+                      s,
+                    ]),
+                ),
+              ),
+          });
+        case 'consent':
+          return show(
+            'WhatsApp consent',
+            `<p>${esc(c.whatsapp)} · ${esc(c.consent)} · ${fmt(c.consentedAt)}</p>` +
+              area('When and how permission was given', 'proof', c.proof || '') +
+              btn('optin', 'Confirm explicit opt-in', k, true),
+          );
+        case 'optin':
+          return await save('consent', { id: k, proof: v.proof, confirm: true });
+        case 'response':
+          return response(c);
+        case 'reply':
+          return response(
+            d.leads.find((x) => x.id === h.lead),
+            h,
+          );
+        case 'saveResponse':
+          if (confirm('Record this confirmed reseller response?'))
+            await save('response', { ...v, id: k, confirm: true });
+          break;
+        case 'optout':
+        case 'remove':
+          if (confirm('Permanently suppress this contact and remove identifying details?'))
+            await save(a, { id: k });
+          break;
+        case 'new':
+        case 'template':
+          return editor(t);
+        case 'draft':
+          return alert(renderOffer(v, sample));
+        case 'translate': {
+          const target = k === 'en' ? 'body' : k;
+          const text = k === 'en' ? v.fr || v.ar || v.es : v.body;
+          if (!text) throw Error('Enter source text first. English uses the first available translation.');
+          if (v[target] && !confirm('Replace existing ' + languages[k] + ' text?')) break;
+          const translated = await post('translate', { text, lang: k });
+          form.elements[target].value = translated.text;
+          break;
+        }
+        case 'saveTemplate':
+          return await save('template', { template: k, fields: v });
+        case 'activate':
+        case 'inspect': {
+          const html = langOptions
+            .filter(([l]) => l === 'en' || t[l])
+            .map(([l, n]) => area(n, 'msg' + l, renderOffer(t, sample, l), 8) + btn('copy', 'Copy', l))
+            .join('');
+          const panel = show(
+            'Review offer',
+            '<p>' +
+              Object.entries(terms)
+                .map(([key, label]) => esc(label) + ' · ' + esc(String(t[key] ?? '')))
+                .join('<br>') +
+              '</p>' +
+              html +
+              (a === 'activate' ? row(btn('approve', 'Approve these terms & enable', k, true)) : ''),
+          );
+          panel.querySelectorAll('textarea').forEach((x) => (x.readOnly = true));
+          break;
+        }
+        case 'copy':
+          await navigator.clipboard.writeText(form.elements['msg' + k].value);
+          toast('Copied');
+          break;
+        case 'approve':
+          if (confirm('Confirm commercial availability and all language versions?'))
+            await save('activate', { template: k, confirm: true });
+          break;
+        case 'delete':
+        case 'disable':
+        case 'duplicate':
+          if (a !== 'delete' || confirm('Delete template? History will be retained.'))
+            await save(a, { template: k });
+          break;
+        case 'prepare': {
+          const choices = d.templates.filter((x) => eligible(x, c, d.today)).map((x) => [x.id, x.title]);
+          if (!choices.length) throw Error('No approved, active offer for this panel.');
+          return show(
+            'WhatsApp · ' + esc(c.name),
+            select('Offer', 'template', '', choices) +
+              select('Language', 'lang', 'en', langOptions) +
+              btn('preview', 'Preview message', k, true),
+          );
+        }
+        case 'preview': {
+          const { message } = await post('preview', { id: k, ...v });
+          const html =
+            area('Personalized message', 'msgwa', message, 10) +
+            row(
+              btn('copy', 'Copy', 'wa') + (can('contact') ? btn('open', 'Prepare WhatsApp', k, true) : ''),
+            ) +
+            `<input type="hidden" name="template" value="${esc(v.template)}"><input type="hidden" name="lang" value="${esc(v.lang)}"><div data-next></div>`;
+          show('Review · ' + esc(c.name), html).querySelector('textarea').readOnly = true;
+          break;
+        }
+        case 'open': {
+          const r = await post('open', { id: k, template: v.template, lang: v.lang });
+          d.revision = r.revision;
+          const next = form.querySelector('[data-next]');
+          next.innerHTML =
+            `<p>Send manually in WhatsApp. Return here to confirm only after sending.</p>
+      <a class="btn primary" target="_blank" rel="noopener noreferrer" href="${esc(r.url)}">Open WhatsApp</a>
+      <input type="hidden" name="key" value="${esc(r.key)}">` +
+            area('Notes', 'notes') +
+            field('Next follow-up', 'follow', c.follow || '', { type: 'date' }) +
+            '<div data-confirm></div>';
+          next
+            .querySelector('a')
+            .addEventListener(
+              'click',
+              () =>
+                (next.querySelector('[data-confirm]').innerHTML = btn(
+                  'sent',
+                  'I sent this message',
+                  k,
+                  true,
+                )),
+            );
+          el.remove();
+          next.scrollIntoView({ block: 'nearest' });
+          break;
+        }
+        case 'sent':
+          if (confirm('Confirm the message was sent manually?'))
+            await save('sent', { ...v, id: k, confirm: true });
+          break;
+        case 'purchase':
+          return show(
+            'Confirmed credit sale',
+            field('Amount paid (USD)', 'amount', '') +
+              field('Credit cost (USD)', 'cost', '') +
+              btn('record', 'Confirm purchase', k, true),
+          );
+        case 'record':
+          if (confirm('Record this confirmed credit purchase?'))
+            await save('purchase', { ...v, history: k, confirm: true });
+          break;
+        case 'schedule':
+          return await save('schedule', { enabled: !d.research });
+        case 'research':
+          if (confirm('Use the configured OpenAI web search service for today’s import?'))
+            await save('research');
+          break;
+      }
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      el.disabled = false;
+    }
+  }
+  root.addEventListener('click', handle);
+  await refresh();
+}

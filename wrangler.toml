@@ -27,3 +27,11 @@ class_name = "CampaignLedger"
 [[migrations]]
 tag = "campaigns-v1"
 new_sqlite_classes = ["CampaignLedger"]
+
+[[durable_objects.bindings]]
+name = "PROMOTIONS"
+class_name = "PromotionDirectory"
+
+[[migrations]]
+tag = "resellers-v1"
+new_sqlite_classes = ["PromotionDirectory"]
