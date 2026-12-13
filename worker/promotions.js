@@ -1,5 +1,6 @@
 import {
   bangkok,
+  creditMail,
   createResellerLead,
   normalizeResellerPhone,
   changeResellerStatus,
@@ -43,7 +44,7 @@ function number(value, min = 0, max = 1e9, integer = false) {
 function contact(b) {
   const lead = createResellerLead(b);
   const website = clean(b.website, 500),
-    email = clean(b.email, 254);
+    email = clean(b.email, 254).toLowerCase();
   check(
     lead.source.length <= 1000 &&
       (!website || (/^https:\/\/[^\s]+$/.test(website) && !new URL(website).username)),
@@ -59,7 +60,9 @@ function contact(b) {
     follow: date(b.follow),
   };
 }
-const phones = (c) => [...new Set([c.phone, c.whatsapp, ...(c.aliases || [])].filter(Boolean))];
+const phones = (c) => [
+  ...new Set([c.email?.toLowerCase(), c.phone, c.whatsapp, ...(c.aliases || [])].filter(Boolean)),
+];
 function suppress(d, c, actor) {
   for (const h of d.history)
     if (h.lead === c.id)
@@ -78,7 +81,7 @@ function suppress(d, c, actor) {
 function unique(d, x, except) {
   check(
     !d.leads.some((c) => c !== except && phones(c).some((n) => phones(x).includes(n))),
-    'Duplicate or suppressed number',
+    'Duplicate or suppressed phone or email',
   );
 }
 export function addContacts(d, rows, actor, partial = false) {
@@ -146,7 +149,7 @@ export function operate(d, user, b) {
       rights,
       research: d.research,
       runs: d.runs,
-      leads: d.leads.map(({ aliases, open, ...c }) => c),
+      leads: d.leads.map(({ aliases, open, emailToken, ...c }) => c),
       templates: d.templates.filter(
         (t) => owner || (t.approved && t.enabled && (allow('prepare') || allow('contact') || allow('stats'))),
       ),
@@ -155,7 +158,9 @@ export function operate(d, user, b) {
   }
   if (action === 'export') {
     need('export');
-    return { rows: d.leads.filter((c) => c.status !== 'Removed').map(({ aliases, ...c }) => c) };
+    return {
+      rows: d.leads.filter((c) => c.status !== 'Removed').map(({ aliases, open, emailToken, ...c }) => c),
+    };
   }
   check(b.revision === d.revision, 'Data changed. Refresh and try again.');
   const c = d.leads.find((x) => x.id === b.id),
@@ -173,9 +178,63 @@ export function operate(d, user, b) {
       active();
       const x = contact({ ...c, ...b.fields });
       unique(d, x, c);
+      if (x.email !== c.email) {
+        check(!c.emailOut, 'Opted-out email cannot be replaced');
+        Object.assign(c, { emailAt: null, emailBy: null, emailProof: null, emailToken: null });
+      }
       const changed = x.phone !== c.phone || x.whatsapp !== c.whatsapp;
       Object.assign(c, { ...x, aliases: phones(c), status: c.status, createdAt: c.createdAt });
       if (changed) Object.assign(c, { consent: 'Unknown', proof: '', consentedAt: null, open: null });
+      break;
+    }
+    case 'emailconsent':
+      active();
+      need('edit');
+      check(
+        c.email && !c.emailOut && b.confirm === true && clean(b.proof, 500),
+        'Explicit email consent required',
+      );
+      Object.assign(c, {
+        emailAt: now,
+        emailBy: actor,
+        emailProof: clean(b.proof, 500),
+        emailToken: c.emailToken || id(),
+      });
+      break;
+    case 'mailpreview':
+    case 'mailsend': {
+      active();
+      need('prepare');
+      check(c.email && c.emailAt && !c.emailOut && c.emailToken, 'No email opt-in');
+      check(
+        t && eligible(t, c, day) && Object.hasOwn(languages, b.lang),
+        'Offer not active or panel ineligible',
+      );
+      const mail = creditMail(t, c, b.lang, action === 'mailsend' ? c.emailToken : 'preview');
+      check(
+        mail.subject && mail.message && !/\[[^\]]+\]/.test(mail.message),
+        'Missing translation or variables',
+      );
+      if (action === 'mailpreview') return { subject: mail.subject, html: mail.html, to: c.email };
+      need('contact');
+      check(b.confirm === true, 'Confirm sending first');
+      const key = c.id + ':' + t.id + ':' + (t.edition || 'original');
+      d.emailReceipts ??= {};
+      check(!d.emailReceipts[key], 'Already sent or awaiting delivery verification');
+      const receipt = id();
+      d.emailReceipts[key] = {
+        receipt,
+        lead: c.id,
+        template: t.title,
+        offer: t.id,
+        discount: t.discount,
+        quantity: t.quantity,
+        bonus: t.bonus,
+        lang: b.lang,
+        agent: actor,
+        at: now,
+      };
+      result = { key, receipt, to: c.email, subject: mail.subject, html: mail.html };
       break;
     }
     case 'consent':
@@ -224,7 +283,7 @@ export function operate(d, user, b) {
       ownerOnly();
       const x = offer(b.fields);
       if (b.template) check(t, 'Template not found');
-      const record = { ...x, id: t?.id || id(), approved: false, enabled: false };
+      const record = { ...x, edition: id(), id: t?.id || id(), approved: false, enabled: false };
       if (t) d.templates[d.templates.indexOf(t)] = record;
       else d.templates.push(record);
       break;
@@ -338,4 +397,39 @@ export function operate(d, user, b) {
   }
   d.revision++;
   return { ...result, revision: d.revision };
+}
+
+export function finishEmail(d, key, receipt, accepted) {
+  const record = d.emailReceipts?.[key];
+  if (!record || record.receipt !== receipt || record.sent) return;
+  if (!accepted) delete d.emailReceipts[key];
+  else {
+    const c = d.leads.find((x) => x.id === record.lead);
+    const active = c && c.status !== 'Removed';
+    const now = Date.now();
+    if (active) c.last = now;
+    d.history.unshift({
+      ...record,
+      id: receipt,
+      at: now,
+      name: active ? c.name : 'Removed',
+      country: active ? c.country : '',
+      panel: active ? c.panel : '',
+      status: active ? 'Pending' : 'Removed',
+      channel: 'Email',
+      follow: active ? c.follow : '',
+      notes: '',
+    });
+    d.emailReceipts[key] = { receipt, sent: now };
+  }
+  d.revision++;
+}
+
+export function unsubscribeCredit(d, token) {
+  const c = d.leads.find((x) => token && x.emailToken === token);
+  if (!c || c.emailOut) return false;
+  c.emailOut = Date.now();
+  delete c.emailAt;
+  d.revision++;
+  return true;
 }

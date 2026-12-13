@@ -3495,6 +3495,10 @@ export function createBackend({ directory, researchNow, translateOffer, producti
         return ok({ ok: true });
       }
       if (R('POST', '/api/unsub')) { // public: link from newsletter footer
+        if(directory && /^pr-[a-f0-9-]{36}$/.test(body.t)){
+          await directory.unsubscribe(body.t.slice(3));
+          return ok({ok:true,app:'INTPROTO-TV Reseller Credits'});
+        }
         const [id, sig] = String(body.t || '').split('.');
         if (!id || !sig || sig !== (await unsubSig(s, id))) return err(400, 'Invalid link');
         const list = await getCustomers(); const c = list.find((x) => x.id === id); if (!c) return err(404, 'Not found');
@@ -4091,6 +4095,14 @@ export function createBackend({ directory, researchNow, translateOffer, producti
           catch(e){return err(502,e.message)}
         } else result=await directory.execute(user,{...body,action});
         if (result.error) return err(result.error==='Permission denied'||result.error==='Owner approval required'?403:400,result.error);
+        if(action==='mailsend'){
+          const {to,receipt,key,subject,html}=result;
+          const blocked=cleanEmail(to)!==to||(await getCustomers()).some(c=>c.unsub&&[cleanEmail(c.email),cleanEmail(c.email2)].includes(to));
+          const delivery=blocked?{ok:false,error:'Address not eligible'}:await sendEmail(s,to,subject,html,receipt);
+          if(!delivery.uncertain)await directory.mailResult(key,receipt,!!delivery.ok);
+          if(!delivery.ok)return err(502,delivery.uncertain?'Delivery unknown. Check Resend before retrying.':delivery.error||'Email unavailable');
+          result={sent:1};
+        }
         if (action!=='read') {
           const target=String(body.id||body.template||body.history||'').replace(/[^a-zA-Z0-9-]/g,'').slice(0,40);
           try { await log('marketing','Promotion Resellers · '+action+' '+target); }

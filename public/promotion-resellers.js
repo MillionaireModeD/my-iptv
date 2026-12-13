@@ -108,15 +108,36 @@ const htmlEscape = (value) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
-export function creditPromotionHtml(template, variables) {
-  const body = personalizeCreditPromotion(template, variables);
-  return (
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#edf5f7;font-family:Arial,sans-serif"><div style="max-width:600px;margin:24px auto;background:white;border-radius:12px;overflow:hidden"><div style="padding:28px;background:#102b39;color:white"><small>INTPROTO-TV | RESELLER PROGRAM</small><h1>' +
-    htmlEscape(template.subject) +
-    '</h1></div><div style="padding:24px;line-height:1.6;color:#172b34">' +
-    htmlEscape(body).replace(/\n/g, '<br>') +
-    '<p><a href="https://intproto-tv.store" style="display:inline-block;background:#087f98;color:white;padding:12px 20px;border-radius:8px;text-decoration:none">Explore credit packages</a></p><p style="font-size:12px">Subject to approved offer conditions. Reply to opt out of future promotions.</p></div></div></body></html>'
-  );
+export function creditMail(t, c, lang = 'en', unsubscribe = '') {
+  const message = renderOffer(t, c, lang).trim();
+  const lines = message.split('\n');
+  const subject = (lines.length > 1 && lines[0].length < 140 ? lines.shift() : t.title)
+    .replace(/[\r\n]/g, ' ')
+    .trim();
+  const body = lines.join('\n').trim();
+  const html = creditPromotionHtml({ subject, body }, {}, lang, unsubscribe);
+  return { subject, html, message };
+}
+export function creditPromotionHtml(template, values, lang = 'en', unsubscribe = '') {
+  const body = personalizeCreditPromotion(template, values);
+  const [cta, opt] = {
+    en: ['Ask about credit packages', 'Unsubscribe from credit offers'],
+    fr: ['Demander les offres de crédits', 'Se désabonner des offres'],
+    ar: ['استفسر عن باقات الرصيد', 'إلغاء الاشتراك في العروض'],
+    es: ['Consultar paquetes de créditos', 'Cancelar la suscripción'],
+  }[lang];
+  return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+  <body style="margin:0;background:#edf5f7;font-family:Arial,sans-serif;padding:14px">
+  <table role="presentation" width="100%" align="center" cellpadding="0" cellspacing="0" style="max-width:600px;background:white;border-radius:16px;overflow:hidden">
+  <tr><td style="padding:26px;background:#102b39;color:white;border-bottom:4px solid #18b8c9">
+  <img src="https://intproto-tv.store/logo.png" alt="INTPROTO-TV" width="80" style="display:block;margin-bottom:16px;border-radius:50%">
+  <small style="color:#6de4e9">INTPROTO-TV · RESELLER PROGRAM</small>
+  <h1 style="font-size:24px;line-height:1.25;margin:14px 0 0">${htmlEscape(template.subject)}</h1></td></tr>
+  <tr><td style="padding:24px;line-height:1.6;color:#172b34;overflow-wrap:anywhere">
+  ${htmlEscape(body).replace(/\n/g, '<br>')}
+  <p><a href="https://intproto-tv.store/support" style="display:inline-block;background:#087f98;color:white;padding:12px 20px;border-radius:8px;text-decoration:none">${cta}</a></p>
+  <p style="font-size:12px;color:#526779">${unsubscribe ? '<a style="color:#076579" href="https://intproto-tv.store/#unsub=pr-' + encodeURIComponent(unsubscribe) + '">' + opt + '</a>' : 'Reply to opt out of future promotions.'}</p>
+  </td></tr></table></body></html>`;
 }
 
 export const promotionPermissions = {

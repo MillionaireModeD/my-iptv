@@ -1,11 +1,12 @@
 import {
   bangkok,
+  creditMail,
   eligible,
   languages,
   renderOffer,
   resellerStatuses,
   variables,
-} from './promotion-resellers.js';
+} from './promotion-resellers.js?v=151';
 
 const sections = [
   'Overview',
@@ -249,14 +250,20 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
             if (c.status === 'Removed') return card('Suppressed', esc(c.id) + ' · ' + fmt(c.removedAt));
             return card(
               c.name,
-              `<span class="pill">${esc(c.status)}</span> · ${esc(c.consent)}<p class="small muted">${esc(c.id)}<br>Added ${fmt(c.createdAt)} · ${esc(c.country)} · ${esc(c.panel)}</p>
-   <b>${esc(c.phone)}</b><br>WhatsApp ${esc(c.whatsapp || '—')}<br>${esc(c.email)}
+              `<span class="pill">${esc(c.status)}</span> · WhatsApp ${esc(c.consent)}<p class="small muted">${esc(c.id)}<br>Added ${fmt(c.createdAt)} · ${esc(c.country)} · ${esc(c.panel)}</p>
+   <b>${esc(c.phone)}</b><br>WhatsApp ${esc(c.whatsapp || '—')}<br>${c.email ? 'Email · ' + esc(c.email) + ' · ' + (c.emailOut ? 'Opted out' : c.emailAt ? 'Opted in' : 'Consent needed') : ''}
    <p><a href="${esc(c.source)}" target="_blank" rel="noopener noreferrer">Source</a> · ${esc(c.website)}</p>
    <p>${esc(c.notes)}<br>${esc(c.response || '')}</p>${c.responses?.length ? '<details><summary>Response history</summary>' + c.responses.map((r) => '<p>' + fmt(r.at) + ' · ' + esc(r.actor) + ' · ' + esc(r.status) + '<br>' + esc(r.response) + '</p>').join('') + '</details>' : ''}<div class="small">Last contact ${fmt(c.last)}<br>Follow-up ${esc(c.follow || '—')}</div>` +
                 row(
                   (can('edit')
                     ? btn('edit', 'Edit', c.id) + (c.whatsapp ? btn('consent', 'Consent', c.id) : '')
                     : '') +
+                    (c.email && !c.emailOut && can('edit')
+                      ? btn('emailconsent', 'Email consent', c.id)
+                      : '') +
+                    (c.email && c.emailAt && !c.emailOut && can('prepare')
+                      ? btn('mail', 'Credit email', c.id, true)
+                      : '') +
                     (can('status') ? btn('response', 'Response / status', c.id) : '') +
                     (can('prepare') && c.consent === 'Opted in'
                       ? btn('prepare', 'WhatsApp', c.id, true)
@@ -279,7 +286,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
           .map((h) =>
             card(
               h.name + ' · ' + h.template,
-              `<div class="small muted">${esc(h.lead)}<br>${fmt(h.at)} · ${esc(h.agent)} · ${esc(h.country)}</div>
+              `<div class="small muted">${esc(h.lead)}<br>${fmt(h.at)} · ${esc(h.channel || 'WhatsApp')} · ${esc(h.agent)} · ${esc(h.country)}</div>
    <p>${esc(h.status)} · ${h.discount ? esc(h.discount) + '% off' : 'Custom terms'} · ${esc(h.quantity || '—')} credits · ${esc(h.bonus || 0)} bonus</p>
    ${esc(h.response || '')}<br>${esc(h.notes || '')}<p>Follow-up ${esc(h.follow || '—')}</p>` +
                 row(
@@ -307,6 +314,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
               `<span class="pill">${t.enabled ? 'Enabled' : t.approved ? 'Disabled' : 'Draft · approval required'}</span><p>${esc(t.start || 'Any date')} – ${esc(t.end || 'No expiry')} · ${esc(t.panels || 'All panels')}</p><p>${esc(t.body.slice(0, 140))}…</p>` +
                 row(
                   btn('inspect', 'Preview', t.id) +
+                    btn('samplemail', 'HTML email', t.id) +
                     (d.owner
                       ? btn('template', 'Edit', t.id) +
                         btn('duplicate', 'Duplicate', t.id) +
@@ -374,7 +382,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
                 : research() +
                   card(
                     'Access and consent',
-                    'Assign Promotion Resellers permissions in Team. View is required. WhatsApp needs both Prepare and Contact. Only owners approve offers or confirm purchases. Opt-outs are suppressed permanently. All prices are USD. Translation uses Cloudflare Workers AI. Directory data from PeeringDB.',
+                    'Assign Promotion Resellers permissions in Team. View is required. WhatsApp and email require separate consent. Sending requires Prepare and Contact. Only owners approve offers or confirm purchases. Opt-outs are suppressed permanently. All prices are USD. Translation uses Cloudflare Workers AI. Directory data from PeeringDB.',
                   ));
     root.querySelector('[data-filter]')?.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -509,6 +517,78 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
                 ),
               ),
           });
+        case 'emailconsent':
+          return show(
+            'Email marketing consent',
+            '<p>' +
+              esc(c.email) +
+              ' · ' +
+              fmt(c.emailAt) +
+              '</p>' +
+              area(
+                'When and how the reseller agreed to credit promotion emails',
+                'proof',
+                c.emailProof || '',
+              ) +
+              btn('mailoptin', 'Confirm explicit email opt-in', k, true),
+          );
+        case 'mailoptin':
+          return await save('emailconsent', { id: k, proof: v.proof, confirm: true });
+        case 'mail': {
+          const choices = d.templates.filter((x) => eligible(x, c, d.today)).map((x) => [x.id, x.title]);
+          if (!choices.length)
+            throw Error('No approved offer for this panel. Review Credit Promotion Templates.');
+          return show(
+            'Credit email',
+            '<p>' +
+              esc(c.name) +
+              ' · ' +
+              esc(c.email) +
+              '</p>' +
+              select('Offer', 'template', '', choices) +
+              select('Language', 'lang', 'en', langOptions) +
+              btn('mailpreview', 'Preview HTML email', k, true),
+          );
+        }
+        case 'samplemail':
+        case 'mailpreview': {
+          const draft = a === 'samplemail';
+          const mail = draft
+            ? creditMail(t, sample, v.lang || 'en', 'preview')
+            : await post('mailpreview', { id: k, template: v.template, lang: v.lang });
+          const panel = show(
+            'HTML credit email',
+            '<p>' +
+              esc(mail.to || 'Sample · no recipient') +
+              '</p><strong>' +
+              esc(mail.subject) +
+              '</strong>' +
+              '<iframe title="Credit email preview" sandbox="" style="border:0;width:100%;height:48vh;margin-top:12px"></iframe>' +
+              (draft
+                ? select(
+                    'Language',
+                    'lang',
+                    v.lang || 'en',
+                    langOptions.filter(([l]) => l === 'en' || t[l]),
+                  ) + btn('samplemail', 'Update preview', k)
+                : '<input type="hidden" name="template" value="' +
+                  esc(v.template) +
+                  '"><input type="hidden" name="lang" value="' +
+                  esc(v.lang) +
+                  '">' +
+                  (can('contact') ? btn('mailsend', 'Send HTML email', k, true) : '')),
+          );
+          panel.querySelector('iframe').srcdoc = mail.html;
+          break;
+        }
+        case 'mailsend':
+          if (confirm('Send this credit promotion now to ' + c.email + '?')) {
+            await post('mailsend', { id: k, template: v.template, lang: v.lang, confirm: true });
+            closeModal();
+            await refresh();
+            toast('Email accepted for delivery');
+          }
+          break;
         case 'consent':
           return show(
             'WhatsApp consent',
