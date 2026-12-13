@@ -3165,6 +3165,8 @@ test('HTML reseller credit emails require independent opt-in, approval and confi
  assert.equal(mail.length,1);
  assert.equal(mail[0].to[0],'example@example.org');
  assert.equal(d.history[0].channel,'Email');
+ assert.match(d.history[0].message,/20% OFF/);
+ assert.deepEqual(operate(d,{owner:true},{action:'read'}).leads[0].sentMail,['discount20']);
  assert.equal((await post('mailsend',{...offer,confirm:true})).status,400);
  const t=mail[0].html.match(/#unsub=(pr-[a-f0-9-]+)/)[1];
  assert.equal((await be.handle({method:'POST',path:'/api/unsub',body:{t},query:{}})).status,200);

@@ -114,6 +114,9 @@ test('approved offer, manual confirmation, history, owner revenue and redaction'
   assert.equal(d.history.length, 0);
   assert.throws(() => run('sent', { ...b, key, confirm: false }, agent));
   run('sent', { ...b, key }, agent);
+  assert.throws(() => run('open', b, agent), /Already sent/);
+  assert.deepEqual(run('read').leads[0].sentWA, ['discount20']);
+  assert.match(d.history[0].message, /20% OFF/);
   assert.throws(() => run('sent', { ...b, key }, agent));
   run('response', { id, status: 'Accepted', confirm: true, response: 'Customer confirmed' });
   const sale = { history: d.history[0].id, amount: 120, cost: 50, confirm: true };

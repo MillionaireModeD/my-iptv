@@ -282,6 +282,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
           .map((h) =>
             card(
               h.name + ' · ' + h.template,
+              (h.status==='Removed' ? '' : previous(h)) +
               `<div class="small muted">${esc(h.lead)}<br>${fmt(h.at)} · ${esc(h.channel || 'WhatsApp')} · ${esc(h.agent)} · ${esc(h.country)}</div>
    <p>${esc(h.status)} · ${h.discount ? esc(h.discount) + '% off' : 'Custom terms'} · ${esc(h.quantity || '—')} credits · ${esc(h.bonus || 0)} bonus</p>
    ${esc(h.response || '')}<br>${esc(h.notes || '')}<p>Follow-up ${esc(h.follow || '—')}</p>` +
@@ -329,11 +330,23 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
       )
     );
   }
+  function available(c,email) {
+    const sent = (email ? c.sentMail : c.sentWA) || [];
+    return d.templates.filter(t=>eligible(t,c,d.today) && !sent.includes(t.id));
+  }
+  function previous(h) {
+    const label = esc(h.channel || 'WhatsApp')+' · Sent · '+fmt(h.at)+' · '+esc(h.template);
+    return '<details><summary>'+label+'</summary><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+
+      esc(h.message || 'Message text was not saved for this earlier send.')+'</div></details>';
+  }
+  function sentLog(c) {
+    const items = d.history.filter(h=>h.lead===c.id && h.status!=='Removed');
+    return items.length ? '<div style="flex-basis:100%">'+items.map(previous).join('')+'</div>' : '';
+  }
   function channelButtons(c) {
     if (!can('prepare')) return '';
-    const active = d.templates.some(t => eligible(t,c,d.today));
-    return (c.whatsapp ? btn(active && c.consent === 'Opted in' ? 'prepare' : 'waoffer', 'WhatsApp', c.id, true) : '') +
-      (c.email && !c.emailOut ? btn(active && c.emailAt ? 'mail' : 'emailoffer', 'Credit email', c.id, true) : '');
+    return sentLog(c) + (c.whatsapp ? btn(available(c,false).length && c.consent === 'Opted in' ? 'prepare' : 'waoffer', 'WhatsApp', c.id, true) : '') +
+      (c.email && !c.emailOut ? btn(available(c,true).length && c.emailAt ? 'mail' : 'emailoffer', 'Credit email', c.id, true) : '');
   }
   function previewChannel(contact, email, choice, lang) {
     const offers = d.templates;
@@ -344,7 +357,8 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
     const reviewing = d.reviews?.some(x=>x.id===contact.id);
     const consent = email ? contact.emailAt : contact.consent==='Opted in';
     const channel = email ? 'Email' : 'WhatsApp';
-    const next = reviewing ? btn('verify','Verify & add reseller',contact.id,true)
+    const sent = (email ? contact.sentMail : contact.sentWA)?.includes(t.id);
+    const next = sent ? '<strong>✓ Sent · Choose another offer</strong>' : reviewing ? btn('verify','Verify & add reseller',contact.id,true)
       : !consent ? (can('edit') ? btn(email?'emailconsent':'consent','Record '+channel+' consent',contact.id,true) : 'Ask an editor to record consent.')
       : d.owner && !t.enabled ? btn('activate','Review offer for approval',t.id,true)
       : 'Check offer dates and eligible panels in Credit Promotion Templates.';
@@ -365,10 +379,10 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
     if (!can('contact') || !can('prepare')) return '';
     const rows = d.leads.filter(c=>c.status!=='Removed' && match(c) &&
       d.templates.some(t=>eligible(t,c,d.today))).map(c=>{
-        const wa = c.whatsapp && c.consent==='Opted in';
-        const mail = c.email && c.emailAt && !c.emailOut;
+        const wa = c.whatsapp && c.consent==='Opted in' && available(c,false).length;
+        const mail = c.email && c.emailAt && !c.emailOut && available(c,true).length;
         if (!wa && !mail) return '';
-        return card(c.name,row((wa ? btn('prepare','WhatsApp · '+c.whatsapp,c.id,true) : '')+
+        return card(c.name,sentLog(c)+row((wa ? btn('prepare','WhatsApp · '+c.whatsapp,c.id,true) : '')+
           (mail ? btn('mail','Email · '+c.email,c.id,true) : '')));
       }).filter(Boolean);
     return card('Ready to send · '+rows.length,rows.length ? grid(rows.join('')) :
@@ -592,7 +606,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
         case 'mailoptin':
           return await save('emailconsent', { id: k, proof: v.proof, confirm: true });
         case 'mail': {
-          const choices = d.templates.filter((x) => eligible(x, c, d.today)).map((x) => [x.id, x.title]);
+          const choices = available(c,true).map((x) => [x.id, x.title]);
           if (!choices.length)
             throw Error('No approved offer for this panel. Review Credit Promotion Templates.');
           return show(
@@ -721,7 +735,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
             await save(a, { template: k });
           break;
         case 'prepare': {
-          const choices = d.templates.filter((x) => eligible(x, c, d.today)).map((x) => [x.id, x.title]);
+          const choices = available(c,false).map((x) => [x.id, x.title]);
           if (!choices.length) throw Error('No approved, active offer for this panel.');
           return show(
             'WhatsApp · ' + esc(c.name),

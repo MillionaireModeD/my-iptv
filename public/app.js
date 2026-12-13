@@ -733,7 +733,7 @@ async function renderAdmin() {
     else if (t === 'stock') body.innerHTML = await adminStock(s);
     else if (t === 'sales') body.innerHTML = await adminSalesPage();
     else if (t === 'promotion-resellers') {
-      const {openDirectory}=await import('./promotion-directory.js?v=5');
+      const {openDirectory}=await import('./promotion-directory.js?v=6');
       await openDirectory(body,{api,modal,closeModal,toast,field,esc,download});
     }
     else if (t === 'resellers') body.innerHTML = await adminResellerPage();

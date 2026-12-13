@@ -66,7 +66,9 @@ const phones = (c) => [
 function suppress(d, c, actor) {
   for (const h of d.history)
     if (h.lead === c.id)
-      Object.assign(h, { name: 'Removed', notes: '', response: '', follow: '', status: 'Removed' });
+      Object.assign(h, { name: 'Removed', message: '', notes: '', response: '', follow: '', status: 'Removed' });
+  for (const pending of Object.values(d.emailReceipts || {}))
+    if (pending.lead === c.id) delete pending.message;
   const removed = {
     id: c.id,
     status: 'Removed',
@@ -152,6 +154,10 @@ function offer(b) {
   }
   return t;
 }
+function sentWhatsApp(d,c,t) {
+  return d.history.some(h=>h.lead===c.id && h.offer===t.id &&
+    (!h.channel || h.channel==='WhatsApp') && (!h.edition || h.edition===(t.edition || 'original')));
+}
 export function operate(d, user, b) {
   const { owner, actor, rights } = user;
   const allow = (p) => owner || rights.includes(p);
@@ -161,6 +167,8 @@ export function operate(d, user, b) {
     day = bangkok(now);
   const { action } = b;
   if (action === 'read') {
+    const wa = new Set(d.history.filter(h=>!h.channel || h.channel==='WhatsApp')
+      .map(h=>h.lead+':'+h.offer+':'+(h.edition || '*')));
     return {
       revision: d.revision,
       today: day,
@@ -169,7 +177,12 @@ export function operate(d, user, b) {
       research: d.research,
       runs: d.runs,
       reviews: owner ? visibleReviews(d) : [],
-      leads: d.leads.map(({ aliases, open, emailToken, ...c }) => c),
+      leads: d.leads.map(({ aliases, open, emailToken, ...c }) => ({
+        ...c,
+        sentWA:d.templates.filter(t=>wa.has(c.id+':'+t.id+':*') ||
+          wa.has(c.id+':'+t.id+':'+(t.edition || 'original'))).map(t=>t.id),
+        sentMail:d.templates.filter(t=>d.emailReceipts?.[c.id+':'+t.id+':'+(t.edition||'original')]?.sent).map(t=>t.id),
+      })),
       templates: d.templates.filter(
         (t) => owner || (t.approved && t.enabled && (allow('prepare') || allow('contact') || allow('stats'))),
       ),
@@ -260,6 +273,7 @@ export function operate(d, user, b) {
       const receipt = id();
       d.emailReceipts[key] = {
         receipt,
+        message: mail.message,
         lead: c.id,
         template: t.title,
         offer: t.id,
@@ -367,8 +381,9 @@ export function operate(d, user, b) {
       check(message && !/\[[^\]]+\]/.test(message), 'Missing translation or variables');
       if (action === 'preview') return { message };
       need('contact');
+      check(!sentWhatsApp(d,c,t),'Already sent by WhatsApp');
       if (action === 'open') {
-        c.open = { key: id(), actor, userId: user.userId, template: t.id, lang: b.lang, at: now };
+        c.open = { message, edition:t.edition, key: id(), actor, userId: user.userId, template: t.id, lang: b.lang, at: now };
         result = {
           key: c.open.key,
           url: 'https://wa.me/' + c.whatsapp.slice(1) + '?text=' + encodeURIComponent(message),
@@ -377,6 +392,8 @@ export function operate(d, user, b) {
         check(
           b.confirm === true &&
             c.open?.key === b.key &&
+            c.open.message === message &&
+            c.open.edition === t.edition &&
             c.open.actor === actor &&
             c.open.userId === user.userId &&
             c.open.template === t.id &&
@@ -395,6 +412,9 @@ export function operate(d, user, b) {
           panel: c.panel,
           template: t.title,
           offer: t.id,
+          message,
+          channel: 'WhatsApp',
+          edition: t.edition || 'original',
           discount: t.discount,
           quantity: t.quantity,
           bonus: t.bonus,
@@ -446,6 +466,7 @@ export function finishEmail(d, key, receipt, accepted) {
     if (active) c.last = now;
     d.history.unshift({
       ...record,
+      message: active ? record.message : '',
       id: receipt,
       at: now,
       name: active ? c.name : 'Removed',
