@@ -48,7 +48,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
-    const backend = createBackend({ store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
+    const backend = createBackend({ ledger: env.CAMPAIGNS.getByName('owner'), store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
 
     // Same-domain app downloads: keep the browser on intproto-tv.store and stream release files as attachments.
     const downloads = {
@@ -111,7 +111,7 @@ export default {
   },
   // Runs once a day (see wrangler.toml): low-credit alerts + expiry reminder emails.
   async scheduled(event, env, ctx) {
-    const backend = createBackend({ store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
+    const backend = createBackend({ ledger: env.CAMPAIGNS.getByName('owner'), store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
     // '0 2 * * *' = the daily job; the 15-minute one = shift reminders for the team
     ctx.waitUntil(event.cron === '0 2 * * *' ? backend.daily() : event.cron === '*/5 * * * *' ? backend.ownerAlerts() : backend.tick());
   },
@@ -203,4 +203,37 @@ async function image(request, url) {
   res = new Response(up.body, { headers: { 'content-type': ct, 'cache-control': 'public, max-age=604800', 'Access-Control-Allow-Origin': '*' } });
   await cache.put(key, res.clone());
   return res;
+}
+
+import { DurableObject } from 'cloudflare:workers';
+
+// One serialized ledger for the owner. A provider timeout leaves a held claim
+// for reconciliation, never an automatic resend of a possibly delivered email.
+export class CampaignLedger extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS sends (id TEXT PRIMARY KEY, kind TEXT, model INTEGER, sent INTEGER, day TEXT)");
+  }
+  sync(day, pending) {
+    this.sql.exec('CREATE TABLE IF NOT EXISTS done (day TEXT PRIMARY KEY, stamp INTEGER)');
+    if (pending) this.sql.exec('DELETE FROM done WHERE day=?',day);
+    else this.sql.exec('INSERT OR REPLACE INTO done SELECT day,MAX(sent) FROM sends WHERE day=? AND sent IS NOT NULL GROUP BY day',day);
+    return Object.fromEntries([...this.sql.exec('SELECT day,stamp FROM done')].map(r=>[r.day,r.stamp]));
+  }
+  status(day) {
+    const sent = {}, held = {};
+    for (const row of this.sql.exec("SELECT id,sent FROM sends")) (row.sent ? sent : held)[row.id] = true;
+    return {sent, held};
+  }
+  claim(id, kind, day) {
+    if ([...this.sql.exec("SELECT id FROM sends WHERE id=?", id)].length) return 0;
+    const model = kind === 'renew' ? this.sql.exec("SELECT COUNT(*)%4+1 AS n FROM sends WHERE kind='renew'").one().n : 1;
+    this.sql.exec("INSERT INTO sends VALUES (?,?,?,NULL,?)", id, kind, model, day);
+    return model;
+  }
+  finish(id, accepted) {
+    if (accepted) this.sql.exec("UPDATE sends SET sent=? WHERE id=?", Date.now(), id);
+    else this.sql.exec("DELETE FROM sends WHERE id=? AND sent IS NULL", id);
+  }
 }

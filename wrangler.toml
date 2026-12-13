@@ -19,3 +19,11 @@ id = "d0b8c603adc14a83b3ca41dad7eaef97"
 
 [triggers]
 crons = ["0 2 * * *", "*/15 * * * *", "*/5 * * * *"]
+
+[[durable_objects.bindings]]
+name = "CAMPAIGNS"
+class_name = "CampaignLedger"
+
+[[migrations]]
+tag = "campaigns-v1"
+new_sqlite_classes = ["CampaignLedger"]

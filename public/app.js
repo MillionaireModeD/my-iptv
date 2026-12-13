@@ -1103,7 +1103,7 @@ function pcOverview() {
   if (PC.rm) {
     const rm = PC.rm, c = rm.cfg, opts = [...rm.models.map((m) => [m.id, `${m.icon} ${m.name}`]), ['off', '— none —']];
     rmCard = `<div class="card"><h3 style="margin-top:0">🔁 Renewal emails — 5 ready models, 5 languages</h3>
-      <p class="small muted">Sent automatically in each customer's language and currency, with the plans, promo code and renewal payment link.</p>
+      <p class="small muted">Daily campaigns require owner confirmation in My planning. Legacy automatic schedules are paused on Cloudflare.</p>
       <form data-form="rm" onsubmit="return false"><div class="row" style="gap:16px;flex-wrap:wrap">${toggle('Send automatically', 'auto', c.auto)}</div>
       <div class="grid3">${field('Promo code', 'code', c.code, { ph: 'e.g. STAY20' })}${field('Discount %', 'discount', c.discount)}${field('Or amount', 'amount', c.amount)}</div>
       <div class="grid3">${field('7 days before', 'd7', c.d7, { type: 'select', options: opts })}${field('Last day', 'today', c.today, { type: 'select', options: opts })}${field(`After it ends (up to ${c.expiredDays} days)`, 'expired', c.expired, { type: 'select', options: opts })}</div>
@@ -6352,12 +6352,51 @@ function opPerformance(r) {
   const summary = donut + '<div class="stats">'+stat('This week',all.pct===null?'—':all.pct+'%',all.done+'/'+all.total+' due tasks')+stat('Last week',last.pct===null?'—':last.pct+'%',last.done+'/'+last.total+' due tasks')+'</div>'+comparison;
   return '<div class="card"><h3>Performance analysis</h3>'+summary+'<p class="small muted">This calendar week vs last week · based on your saved checkmarks, not verified attendance. Future tasks and sports rest days excluded.</p><div class="stats">'+cards+'</div><h4>Daily completion · last 30 days</h4><div class="small">'+categories.map(([n,c])=>'<span style="margin-right:12px;color:'+c+'">● '+n+'</span>').join('')+'</div><div style="overflow-x:auto"><div style="display:flex;gap:4px;min-width:760px;padding-top:12px">'+chart+'</div></div>'+report+'</div>';
 }
+const dailyLabels = {
+  renew: 'Send All Renewal Emails',
+  trial: 'Send All Trial Promotions',
+  expired: 'Send All Expired Promotions'
+};
+let campaignBusy = false;
+function campaignButtons(counts) {
+  return `<div style="display:grid;gap:8px;margin-top:10px;min-width:0">
+    <strong>Daily Email Campaigns</strong>
+    <small>09:00 Bangkok · Every day</small>
+    ${Object.entries(dailyLabels).map(([kind,label]) => `<button class="btn sm primary" style="white-space:normal;height:auto;min-width:0;overflow-wrap:anywhere" data-act="daily-send" data-kind="${kind}" ${!counts[kind] || campaignBusy ? 'disabled' : ''}>${label} (${counts[kind]})</button>
+    <small>${{renew:'Next 7 days · Models 1–4',trial:'50% OFF',expired:'New Year 2027 Gift · 40% OFF'}[kind]}</small>`).join('')}
+    ${counts.held ? '<small>'+counts.held+' in progress or awaiting delivery verification</small>' : ''}
+    </div>`;
+}
+async function dailySend(el) {
+  if (campaignBusy) return;
+  const kind = el.dataset.kind;
+  const post = body => api('POST','/api/admin/ownerplan/campaigns',{kind,...body});
+  campaignBusy = true;
+  let sent = 0;
+  try {
+    const {ids,percent} = await post({preview:true});
+    if (!ids.length) return toast('No eligible recipients.');
+    const offer = kind === 'renew' ? 'Renewal models 1–4' : kind === 'trial' ? 'Trial · 50% OFF' : 'New Year 2027 Gift · 40% OFF';
+    if (percent !== {renew:0,trial:50,expired:40}[kind]) throw Error('Discount mismatch');
+    if (!confirm(offer+'\n'+(percent ? 'Confirm support will honor this discount.\n' : '')+'Send to '+ids.length+' eligible recipients now? Keep this page open until complete.')) return;
+    el.disabled = true;
+    for (const id of ids) {
+      el.textContent = 'Sending · '+sent+' / '+ids.length;
+      const result = await post({confirm:true,percent,ids:[id]});
+      sent += result.sent;
+      if (id !== ids.at(-1)) await new Promise(resolve=>setTimeout(resolve,1100));
+    }
+    toast(sent+' sent · '+(ids.length-sent)+' skipped');
+  } catch(e) { toast(sent+' sent. '+e.message,true); }
+  finally { campaignBusy = false; if (state.admin.tab === 'ownerplan') await opReload(); }
+}
 function opBlockRow(b, row, r, compact = false) {
   const can = row.date <= r.today; const late = b.past && !b.done;
-  const chk = `<label class="wp-check" title="${can ? 'Done?' : 'Future day'}"><input type="checkbox" data-act="op-check" data-date="${row.date}" data-id="${esc(b.id)}" ${b.done ? 'checked' : ''} ${can ? '' : 'disabled'}>${compact ? '' : `<span>${b.done ? '✓ Done' : 'Done?'}</span>`}</label>`;
+  const daily = b.id === 'routine26-renew' && row.date === r.today && r.campaigns;
+  const chk = daily ? (b.done ? '<span class="pill">✓ Done</span>' : '') : `<label class="wp-check" title="${can ? 'Done?' : 'Future day'}"><input type="checkbox" data-act="op-check" data-date="${row.date}" data-id="${esc(b.id)}" ${b.done ? 'checked' : ''} ${can ? '' : 'disabled'}>${compact ? '' : `<span>${b.done ? '✓ Done' : 'Done?'}</span>`}</label>`;
   const tools = `<span class="op-tools"><button class="btn sm ghost" data-act="op-edit" data-date="${row.date}" data-id="${esc(b.id)}" title="Edit">✏️</button><button class="btn sm ghost" data-act="op-dup" data-date="${row.date}" data-id="${esc(b.id)}" title="Duplicate">⧉</button><button class="btn sm ghost" data-act="op-del" data-date="${row.date}" data-id="${esc(b.id)}" title="Delete">🗑</button></span>`;
-  if (compact) return `<div class="op-mini ${b.done ? 'wp-done' : ''} ${b.now ? 'wp-now' : ''} ${late ? 'op-late' : ''}">${chk}<div style="flex:1;min-width:0"><b>${esc(b.start)}</b> ${esc(b.icon)} ${esc(b.title)}</div><button class="btn sm ghost" data-act="op-edit" data-date="${row.date}" data-id="${esc(b.id)}" title="Edit">✏️</button></div>`;
-  return `<div class="list-item wp-today op-item ${b.now ? 'wp-now' : ''} ${b.done ? 'wp-done' : ''} ${late ? 'op-late' : ''}"><span style="font-size:22px">${esc(b.icon)}</span><div style="flex:1;min-width:0"><b>${esc(b.start)}–${esc(b.end)} · ${esc(b.title)}</b>${b.now ? ' <span class="pill st-expiring">now</span>' : ''}${late ? ' <span class="badge bad">⏳ pending</span>' : ''}${b.changed ? ' <span class="badge">changed today</span>' : ''}${!b.recurring ? ' <span class="badge">this day only</span>' : ''}<div class="small muted">${b.recurring ? (b.rule === 'monthly' ? `Every month on the ${b.dom}th` : (b.days || []).length === 7 ? 'Every day' : (b.days || []).map((d) => WD_NAMES[d].slice(0, 3)).join(' · ')) : ''}${b.note ? ' · ' + esc(b.note) : ''}${b.api ? ` · ${row.apiLinked}/${r.apiDaily} keys linked` : ''}</div></div>${tools}${chk}</div>`;
+  if (compact) return `<div class="op-mini ${b.done ? 'wp-done' : ''} ${b.now ? 'wp-now' : ''} ${late ? 'op-late' : ''}">${chk}<div style="flex:1;min-width:0"><b>${esc(b.start)}</b> ${esc(b.icon)} ${esc(b.title)}${daily ? campaignButtons(daily) : ''}</div><button class="btn sm ghost"  data-act="op-edit" data-date="${row.date}" data-id="${esc(b.id)}" title="Edit">✏️</button></div>`;
+  return `<div class="list-item wp-today op-item ${b.now ? 'wp-now' : ''} ${b.done ? 'wp-done' : ''} ${late ? 'op-late' : ''}"><span style="font-size:22px">${esc(b.icon)}</span><div style="flex:1;min-width:0"><b>${esc(b.start)}–${esc(b.end)} · ${esc(b.title)}</b>${b.now ? ' <span class="pill st-expiring">now</span>' : ''}${late ? ' <span class="badge bad">⏳ pending</span>' : ''}${b.changed ? ' <span class="badge">changed today</span>' : ''}${!b.recurring ? ' <span class="badge">this day only</span>' : ''}<div class="small muted">${b.recurring ? (b.rule === 'monthly' ? `Every month on the ${b.dom}th` : (b.days || []).length === 7 ? 'Every day' : (b.days || []).map((d) => WD_NAMES[d].slice(0, 3)).join(' · ')) : ''}${b.note ? ' · ' + esc(b.note) : ''}${b.api ? ` · ${row.apiLinked}/${r.apiDaily} keys linked` : ''}</div></div>${tools}${chk}</div>${daily ? campaignButtons(daily) : ''}`;
 }
 function opDayCard(row, r) {
   const idx = r.months.indexOf(row.date.slice(0, 7));
@@ -6409,6 +6448,7 @@ Object.assign(actions, {
   'op-open': (el) => { const d = el.dataset.d; if (OP.cache && (d < OP.cache.first || d > OP.cache.last)) return toast('Outside the planning (available through December 2075).', true); OP.date = d; OP.month = d.slice(0, 7); OP.view = 'day'; renderAdmin(); },
   'op-go': (el) => { const c = OP.cache; if (el.dataset.d === 'today') { OP.date = c.today; OP.month = c.today.slice(0, 7); } else { let d = opAdd(OP.date, Number(el.dataset.d)); if (d < c.first) d = c.first; if (d > c.last) d = c.last; OP.date = d; OP.month = d.slice(0, 7); } renderAdmin(); },
   'op-notify-agents': async () => { try { const r = await api('POST', '/api/admin/ownerplan/notify-agents'); toast(`📣 ${esc(t('planSyncSent', { n: Number(r.sent) || 0 }))}`); } catch (e) { toast(e.message, true); } },
+  'daily-send': dailySend,
   'op-check': async (el) => { const done = el.checked; try { await api('POST', '/api/admin/ownerplan/check', { date: el.dataset.date, id: el.dataset.id, done }); toast(done ? '✓ Checked off' : 'Unchecked'); opReload(); } catch (e) { el.checked = !done; toast(e.message, true); } },
   'op-add': () => modal('＋ Add an activity', opForm({}, 'add', OP.date)),
   'op-edit': (el) => { const b = opFindBlock(el.dataset.date, el.dataset.id); if (!b) return; modal('✏️ Edit · ' + b.title, opForm(b, 'edit', el.dataset.date)); },

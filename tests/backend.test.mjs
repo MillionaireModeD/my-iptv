@@ -6,7 +6,7 @@ import { createBackend, totp, totpOk, stripeSign, stripeSigOk, payUrlFor, access
 import { zonedDayAndMinute } from '../public/timezones.js';
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
-function setup(hook) {
+function setup(hook, ledger) {
   const db = new Map(); const mails = []; const calls = []; const tg = [];
   const store = { get: async (k) => { const v = db.get(k); if (!v) return null; if (v.e && v.e < Date.now()) { db.delete(k); return null; } return JSON.parse(v.v); }, put: async (k, v, ttl) => { db.set(k, { v: JSON.stringify(v), e: ttl ? Date.now() + ttl * 1000 : 0 }); }, del: async (k) => { db.delete(k); } };
   const fetchFn = async (url, init) => {
@@ -17,7 +17,7 @@ function setup(hook) {
     return { ok: true, status: 200, json: async () => ({}), text: async () => '{}' };
   };
   db.set('settings', { v: JSON.stringify({ security: { force2fa: false, captcha: false, requireCheckIn: false } }), e: 0 });
-  const be = createBackend({ store, fetchFn, mode: 'server' });
+  const be = createBackend({ ledger, store, fetchFn, mode: 'server' });
   const call = (method, path, body, token, query) => be.handle({ method, path, body: body || {}, token, query: query || {} });
   return { db, store, mails, calls, tg, be, call };
 }
@@ -3071,4 +3071,42 @@ test('co-owner: a second full-control owner account — add, login, full access,
   assert.equal((await x.call('DELETE', `/api/admin/owners/${add.json.id}`, {}, tok)).status, 200);
   assert.equal((await x.call('POST', '/api/login', { username: 'Khalil', password: 'resetByBoss1' })).status, 401, 'removed owner can no longer log in');
   assert.equal((await x.call('GET', '/api/admin/owners', {}, tok)).json.owners.length, 1);
+});
+
+test('Daily Email Campaigns require confirmation, filter, rotate, deduplicate and reopen',async()=>{
+  const sent={},held={},completed={},models=[];
+  const ledger={
+    status:async()=>({sent,held}), sync:async()=>completed,
+    claim:async(id,k,d)=>{if(sent[id]||held[id])return 0;held[id]=d;return k==='renew'?models.push(id):1},
+    finish:async(id,ok)=>{if(ok){sent[id]=true;completed[held[id]]=Date.now()}delete held[id]}
+  };
+  const x=setup(null,ledger), token=await adminToken(x);
+  await x.call('PUT','/api/admin/settings',{email:{resendKey:'re_test',from:'App <no-reply@example.com>',appUrl:'https://tv.example.com'}},token);
+  const list=Array.from({length:10},(_,i)=>({id:'u'+i,username:'user'+i,email:'user'+i+'@example.com',expiresAt:Date.now()+86400000}));
+  list[4].isTrial=true; list[5].expiresAt=Date.now()-1000;list[6].unsub=true;
+  list[7].email=list[0].email;list[8].expiresAt+=8*86400000;list[9].emailBad=true;
+  await x.store.put('customers',list);
+  const post=(kind,data)=>x.call('POST','/api/admin/ownerplan/campaigns',{kind,...data},token);
+  const plan=async()=> (await x.call('GET','/api/admin/ownerplan',{},token)).json.rows[0].blocks.find(b=>b.id==='routine26-renew');
+  await x.be.daily();assert.equal(x.mails.filter(m=>m.to[0].startsWith('user')).length,0);
+  for(const [kind,percent] of Object.entries({renew:0,trial:50,expired:40})){
+    const preview=await post(kind,{preview:true});
+    assert.equal(preview.status,200,JSON.stringify(preview.json));
+    const ids=preview.json.ids;
+    assert.equal(ids.length,kind==='renew'?4:1);
+    assert.equal((await post(kind,{ids,percent})).status,400);
+    assert.equal((await post(kind,{ids,percent:25,confirm:true})).status,400);
+    for(const id of ids){
+      const req={ids:[id],percent,confirm:true};
+      const r=await post(kind,req);
+      assert.equal(r.json.sent,1,JSON.stringify(r.json));
+      assert.equal((await post(kind,req)).json.sent,0);
+      const mail=x.mails.at(-1);
+      assert.ok(mail.html.includes('#unsub='));
+      if(percent) assert.ok(mail.subject.includes(percent+'% OFF') && mail.html.includes('/support'));
+    }
+  }
+  assert.ok((await plan()).done);
+  list[8].expiresAt=Date.now()+60000;await x.store.put('customers',list);
+  assert.ok(!(await plan()).done);
 });

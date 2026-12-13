@@ -1324,8 +1324,8 @@ export const RENEW_MODELS = {
 export const renewCfg = (s) => ({ ...RENEW_DEF, ...(s.renewModels || {}) });
 // The promo code / discount used in renewal emails: the renewal settings first, then a live promotion, then the renewal offer coupon
 export function renewCode(s) { const r = renewCfg(s); const pr = promoLive(s, 'email'); return { code: String(r.code || pr?.code || s.renewalOffer?.coupon || '').trim(), discount: String(r.discount || '').trim(), amount: String(r.amount || '').trim() }; }
-export function renewModelEmail(s, c, model, link, appUrl) {
-  const M = RENEW_MODELS[model] || RENEW_MODELS.m1; const lang = okLang(c.lang); const T = M[lang] || M.en; const N = RNL[lang] || RNL.en;
+export function renewModelEmail(s, c, model, link, appUrl, unsubscribe = '') {
+  const M = RENEW_MODELS[model] || RENEW_MODELS.m1; const lang = okLang(c.lang); let T = M[lang] || M.en; const N = RNL[lang] || RNL.en;
   const site = String(s.email.appUrl || appUrl || 'https://intproto-tv.store').replace(/\/+$/, ''); const app = s.branding.appName || 'INTPROTO-TV';
   const cur = s.currencyRule?.on !== false ? custCurrency(s, c) : s.orderCurrency || 'USD'; const money = (v) => (CUR_SIGN[cur] || '') + Number(v).toFixed(2) + (CUR_SIGN[cur] ? '' : ' ' + cur);
   const pk = (s.orderPackages || []).filter((p) => !/^ibo/i.test(p.id || '') && !/^ibo/i.test(p.title || ''));
@@ -1335,6 +1335,18 @@ export function renewModelEmail(s, c, model, link, appUrl) {
   const { code, discount, amount } = renewCode(s); const disc = discount ? (/%$/.test(discount) ? discount : discount + '%') : '';
   const iboP = (s.iboPromo && s.iboPromo.price) || 5.99;
   const date = new Date(c.expiresAt).toLocaleDateString(langLocale(lang), { day: 'numeric', month: 'long', year: 'numeric' });
+  // The saved models describe fixed points in time. Use the actual end date for mixed cohorts.
+  if (unsubscribe && model !== 'm4') {
+    const wording = {
+      en: ['Renew your subscription', 'Your {app} subscription expires on *{date}*.'],
+      fr: ['Renouvelez votre abonnement', 'Votre abonnement {app} expire le *{date}*.'],
+      de: ['Abo verlängern', 'Dein {app}-Abo endet am *{date}*.'],
+      es: ['Renueva tu suscripción', 'Tu suscripción a {app} vence el *{date}*.'],
+      it: ['Rinnova il tuo abbonamento', 'Il tuo abbonamento {app} scade il *{date}*.']
+    };
+    const [title, intro] = wording[lang] || wording.en;
+    T = {s:M.icon+' '+title, t:title, b:[intro, ...T.b.split('\n\n').filter(p => /\{(plans|multi|code|link|ibo)\}/.test(p) && !p.includes('{date}')).map(p=>p.replace('{valid48}',''))].join('\n\n')};
+  }
   const v = { app, fullname: c.name || c.username || '', date, code, link: 'https://intproto-tv.com/', support: 'https://intproto-tv.store/support', applink: site + '/app', ibo: money(iboP),
     save: disc || amount ? ` (${N.save} ${[disc, amount ? (/^[\d.,]+$/.test(amount) ? money(amount) : amount) : ''].filter(Boolean).join(' / ')})` : '',
     plans: single.map((p) => `• ${mLabel(p)}: ${money(p.price)}`).join('\n'), multi: multi.map((p) => `${p.devices} ${N.devs} (${money(p.price)})`).join(' | '),
@@ -1344,7 +1356,7 @@ export function renewModelEmail(s, c, model, link, appUrl) {
   const fill = (t) => t.replace(/\{(\w+)\}/g, (m0, k) => k === 'name' ? m0 : v[k] !== undefined ? v[k] : m0);
   let subj = fill(T.s); if (!code) subj = subj.replace(/[:：]\s*$/, '').replace(/\s*\((Promo code inside|code promo inclus|Gutscheincode inklusive|código promocional dentro|codice promo incluso)\)/i, '').replace(/[:：]\s*⚡/, ' ⚡');
   const camp = { split: false, lang, badge: M.icon + ' ' + app, content: { all: { subject: subj, title: T.t, body: fill(body).replace(/_\((.+?)\)_/g, '($1)'), button: (M.icon === '🎁' ? '🎟️ ' : '👉 ') + N.renew } }, link: v.link };
-  const result = newsletterEmail({ ...s, branding: { ...s.branding, logoUrl: /^https?:/.test(s.branding.logoUrl) ? s.branding.logoUrl : 'https://intproto-tv.store/' + String(s.branding.logoUrl || 'logo.png').replace(/^\//, '') }, email: { ...s.email, website: 'https://intproto-tv.com/' } }, c, camp, appUrl, '');
+  const result = newsletterEmail({ ...s, branding: { ...s.branding, logoUrl: /^https?:/.test(s.branding.logoUrl) ? s.branding.logoUrl : 'https://intproto-tv.store/' + String(s.branding.logoUrl || 'logo.png').replace(/^\//, '') }, email: { ...s.email, website: 'https://intproto-tv.com/' } }, c, camp, appUrl, unsubscribe);
   const palette = ({ m1: ['#087f91', '#e6f8fa'], m2: ['#006b80', '#e0f5f8'], m3: ['#08788a', '#fff4e5'], m4: ['#005b70', '#e8f7f5'] })[model] || ['#087f91', '#e6f8fa'];
   const labels = ({ fr: ['Essai gratuit', 'Contacter le support'], de: ['Kostenlos testen', 'Support kontaktieren'], es: ['Prueba gratuita', 'Contactar con soporte'], it: ['Prova gratuita', 'Contatta il supporto'] })[lang] || ['Free Trial', 'Contact Support'];
   const actions = '<tr><td align="center" class="mobile-pad" style="padding:0 24px 24px"><a href="https://intproto-tv.store/freetrial" style="display:inline-block;margin:6px;padding:12px 18px;border:1px solid #087f91;border-radius:8px;color:#006b80;font-weight:bold;text-decoration:none">' + labels[0] + '</a> <a href="https://intproto-tv.store/support" style="display:inline-block;margin:6px;padding:12px 18px;border:1px solid #087f91;border-radius:8px;color:#006b80;font-weight:bold;text-decoration:none">' + labels[1] + '</a></td></tr>';
@@ -2000,7 +2012,7 @@ export function renderCampaign(s, campaign, person = null, part = 'all') {
   };
 }
 
-export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) {
+export function createBackend({ ledger, store, fetchFn, cacheMs = 0, mode = 'server' }) {
   let sCache = null, sAt = 0;
   const aiPhotoQuotaQueues = new Map();
   async function reserveAiPhotoAttempt(key) {
@@ -2463,6 +2475,56 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
     const want = pk.find((p) => !/^ibo/i.test(p.id) && Number(p.devices || 1) === Math.min(4, dev) && Math.abs(Number(p.days) - days) <= 6) || pk.find((p) => p.id === (model === 'm4' ? 's1y2d' : 's1y')) || pk.find((p) => !/^ibo/i.test(p.id));
     const n = want ? await nextPayLink(s, want, cur, peek) : null; return n?.url ? payUrlFor(n.url, c) : '';
   }
+  const campaignTask = 'routine26-renew';
+  const offers = {renew: 0, trial: 50, expired: 40};
+  async function campaignList(day) {
+    const [list, bad, history] = await Promise.all([getCustomers(), getBad(), ledger.status(day)]);
+    const queues = {renew: [], trial: [], expired: []};
+    const addresses = c => [cleanEmail(c.email), cleanEmail(c.email2)].filter(Boolean);
+    const blocked = new Set(list.filter(c => c.unsub || c.emailBad).flatMap(addresses));
+    const unique = new Map(), now = Date.now();
+    for (const c of list) {
+      const [to] = addresses(c);
+      if (!to || blocked.has(to) || bad[to] || c.status === 'disabled' || c.rsOrder || !c.id) continue;
+      const left = Number(c.expiresAt) - now;
+      const kind = c.isTrial ? 'trial' : c.noExpiry || !(c.expiresAt > 0) ? null :
+        left <= 0 ? 'expired' : left <= 7 * DAYMS ? 'renew' : null;
+      if (!kind || (kind === 'renew' && (c.remindedFor === c.expiresAt ||
+        (c.rm?.for === c.expiresAt && (c.rm.d7 || c.rm.d0))))) continue;
+      const key = kind + ':' + to;
+      if (!unique.has(key) || c.expiresAt > unique.get(key).c.expiresAt) unique.set(key, {kind, to, c});
+    }
+    let held = 0;
+    for (const item of unique.values()) {
+      const {kind, to, c} = item;
+      item.id = await sha256([kind,to,kind === 'renew' ? c.expiresAt : kind === 'trial' ? 'half' : 'ny2027'].join('|'));
+      if (!history.sent[item.id]) {
+        if (history.held[item.id]) held++;
+        else queues[kind].push(item);
+      }
+    }
+    const counts = Object.fromEntries(Object.entries(queues).map(([k,v]) => [k,v.length]));
+    const pending = held + Object.values(counts).reduce((a,b) => a+b,0);
+    return {queues, counts, held, pending, completed: await ledger.sync(day,pending)};
+  }
+
+  async function campaignMail(s, item, model) {
+    const {kind, c} = item, base = 'https://intproto-tv.store';
+    const unsubscribe = await unsubUrl(s, c, base);
+    if (kind === 'renew') return renewModelEmail(s, c, 'm'+model, '', base, unsubscribe);
+    const pct = offers[kind];
+    const title = (kind === 'trial' ? 'Trial Promotion' : 'New Year 2027 Gift') + ' — ' + pct + '% OFF';
+    const mail = newsletterEmail(s, c, {lang:'en', link:base+'/support', content:{all:{
+      title, subject:title, button:'Contact support',
+      body:'Hi {name},\n\nGet *'+pct+'% OFF* your subscription with {app}. Contact support before paying and mention “'+title+'” to claim your discount.'
+    }}}, base, unsubscribe);
+    for (const text of [mail.subject, mail.html]) {
+      const rates = text.match(/\d+% OFF/g) || [];
+      if (!rates.length || rates.some(rate => rate !== pct+'% OFF')) throw Error('Discount mismatch');
+    }
+    return mail;
+  }
+
   async function sendRenewModel(s, c, model, appUrl) {
     const to = cleanEmail(c.email) || cleanEmail(c.email2); if (!to || c.unsub || c.emailBad || (await getBad())[to]) return { ok: false, error: 'no usable email' };
     const m = renewModelEmail(s, c, model, await renewLinkFor(s, c, model), appUrl || s.email.appUrl); const r = await sendEmail(s, to, m.subject, m.html);
@@ -2557,30 +2619,31 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
     const ok = await mailCandidates(rows, n, await getAccounts());
     return ok.slice(0, 6).map((r) => ({ key: r.key, domain: r.domain, fromName: r.name }));
   }
-  async function resendPost(s, pairs, path, build) { // tries each key until one works; a key in trouble is set aside
+  async function resendPost(s, pairs, path, build, receipt) { // tries each key until one works; a key in trouble is set aside
     let last = 'Email is not set up (Resend key / sender missing).';
     if (!pairs.length) return { ok: false, skipped: !transRowsOf(s).some((r) => r.key), error: transRowsOf(s).some((r) => r.key && r.on !== false) ? 'All sending keys are at their limit or paused right now. See Email sending status.' : last };
     for (const pair of pairs) {
       try {
-        const res = await fetchFn('https://api.resend.com' + path, { method: 'POST', headers: { Authorization: 'Bearer ' + pair.key, 'Content-Type': 'application/json' }, body: JSON.stringify(build(transFrom(s, pair))) });
+        const res = await fetchFn('https://api.resend.com' + path, { method: 'POST', headers: { ...(receipt ? { "Idempotency-Key": receipt } : {}), Authorization: 'Bearer ' + pair.key, 'Content-Type': 'application/json' }, body: JSON.stringify(build(transFrom(s, pair))) });
         const data = await res.json().catch(() => ({}));
         if (res.ok) { const h = (await store.get('keyhealth')) || {}; if (h[keyFp(pair.key)]?.until) await keyTrouble(pair.key, null); return { ok: true, data, key: pair.key }; }
+        if (receipt && res.status >= 500) return {ok:false, uncertain:true};
         last = data.message || 'Resend error ' + res.status;
         const t = resendTrouble(res.status, last);
         if (!t) return { ok: false, error: last };
         await keyTrouble(pair.key, t, last);
-      } catch (err) { last = err.message; }
+      } catch (err) { if (receipt) return {ok:false, uncertain:true}; last = err.message; }
     }
     return { ok: false, error: last };
   }
-  async function sendEmail(s, to, subject, html) {
+  async function sendEmail(s, to, subject, html, receipt) {
     to = cleanEmail(to);
     if (!to) return { ok: false, error: 'This is not a valid email address.' };
     const paused = (await getBad())[to];
     if (paused) return { ok: false, bounced: true, error: `Not sent: ${to} ${paused.why} before. Correct the address, or allow it again in Trial & email → Bounced addresses.` };
-    const r = await resendPost(s, await mailPairs(s, 1), '/emails', (from) => ({ from, to: [to], subject, html }));
+    const r = await resendPost(s, await mailPairs(s, 1), '/emails', (from) => ({ from, to: [to], subject, html }), receipt);
     if (r.ok) { await keyUse(r.key, 1); return { ok: true, id: r.data.id }; }
-    return { ok: false, skipped: r.skipped, error: r.error };
+    return { ok: false, uncertain:r.uncertain, skipped: r.skipped, error: r.error };
   }
   const withUrl = (s, u) => (s.email.appUrl || !u ? s : { ...s, email: { ...s.email, appUrl: String(u) } });
   // Send many emails in one request (Resend batch API, up to 100)
@@ -2884,6 +2947,10 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
     const out = { sent: 0 }; const raw = await store.get('ownerplan'); const P = ownerPlanOf(raw); const L = opLocal(P.tz, nowMs); const ov = ((await store.get('ownerov')) || {})[L.date] || {};
     const s = await getSettings(); const n = P.notify; const toMin = (x) => { const [h, m] = String(x).split(':').map(Number); return h * 60 + m; };
     const chk = { ...((((await store.get('ownerchk:' + L.date.slice(0, 7))) || {})[L.date]) || {}), ...((await store.get('ownercheckday:' + L.date)) || {}) };
+    if (ledger) {
+      const queue = await campaignList(L.date);
+      chk[campaignTask] = queue.pending ? null : queue.completed[L.date];
+    }
     for (const b of opDay(P, L.date, ov)) { const per = n.per[b.id] || {}; const st = toMin(b.start);
       for (const [kind, at] of [['pre', st - (Number(n.pre) || 0)], ['start', st], ['late', toMin(b.end)]]) {
         if (kind === 'pre' && !(Number(n.pre) > 0)) continue; if (kind === 'late' && chk[b.id]) continue;
@@ -5045,6 +5112,27 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         if (!isOwner) return err(403, 'Only the owner can open this planning.');
         const P = ownerPlanOf(await store.get('ownerplan')); const tz = P.tz || 'Asia/Bangkok';
         const L = opLocal(tz, Date.now()); const today = L.date; const ISO = /^\d{4}-\d{2}-\d{2}$/;
+        const campaigns = ledger && (path === '/api/admin/ownerplan' || path === '/api/admin/ownerplan/campaigns') ? await campaignList(today) : null;
+        if (R('POST', '/api/admin/ownerplan/campaigns')) {
+          const kind = body.kind;
+          if (!campaigns || !Object.hasOwn(offers, kind)) return err(400, 'Unknown campaign');
+          const queue = campaigns.queues[kind];
+          if (body.preview === true) return ok({ids:queue.map(x=>x.id), percent:offers[kind], held:campaigns.held});
+          if (body.confirm !== true || body.percent !== offers[kind] || !Array.isArray(body.ids) || body.ids.length !== 1)
+            return err(400, 'Confirm the audience and discount first.');
+          const item = queue.find(x => x.id === body.ids[0]);
+          if (!item) return ok({sent:0});
+          const model = await ledger.claim(item.id, kind, today);
+          if (!model) return ok({sent:0});
+          let mail;
+          try { mail = await campaignMail(s, item, model); }
+          catch { await ledger.finish(item.id,false); return err(422,'Check the campaign template and discount.'); }
+          const result = await sendEmail(s,item.to,mail.subject,mail.html,item.id);
+          if (!result.uncertain) await ledger.finish(item.id,!!result.ok);
+          if (result.ok && campaigns.pending === 1) await ledger.sync(today,0);
+          if (!result.ok) return err(502,result.uncertain ? 'Delivery unknown. Check Resend before retrying.' : result.error);
+          return ok({sent:1});
+        }
         const addD = (d, n) => new Date(new Date(d + 'T12:00:00Z').getTime() + n * DAYMS).toISOString().slice(0, 10);
         const range = ownerPlanMonths(today);
         const months = range.months;
@@ -5069,7 +5157,12 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           if (base.api) out.api = true; if (out.end <= out.start && out.end !== '00:00') return { error: 'The end time must be after the start time.' }; if (!out.title) return { error: 'Give the activity a title.' }; return out; };
         const dayRows = async (from, to) => { const holi = holidayCalendar(new Date(first + 'T00:00:00Z').getTime() - 2 * DAYMS, ({ ...HOLIDAY_REMIND_DEF, ...(s.holidayRemind || {}) }).custom); const hByDate = {};
             for (const h of holi) { const d = new Date(h.at); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; (hByDate[k] ||= []).push({ name: h.name, region: h.region, custom: !!h.custom, id: h.id }); }
-            const rows = []; for (let d = from; d <= to; d = addD(d, 1)) { const c = { ...((await getChk(d.slice(0, 7)))[d] || {}), ...((await store.get('ownercheckday:' + d)) || {}) }; const api = (await getApi(d.slice(0, 7)))[d] || [];
+            const rows = []; for (let d = from; d <= to; d = addD(d, 1)) { const c = { ...((await getChk(d.slice(0, 7)))[d] || {}), ...((await store.get('ownercheckday:' + d)) || {}) };
+            if (campaigns && d <= today) {
+              if (d === today && campaigns.pending) c[campaignTask] = null;
+              else if (campaigns.completed[d]) c[campaignTask] = campaigns.completed[d];
+            }
+            const api = (await getApi(d.slice(0, 7)))[d] || [];
               const blocks = opDay(P, d, ovAll[d]).map((b) => ({ ...b, done: c[b.id] || null, past: d >= P.since && (d < today || (d === today && b.end <= hhmm(L.min))), now: d === today && b.start <= hhmm(L.min) && hhmm(L.min) < b.end }));
               rows.push({ date: d, wd: new Date(d + 'T12:00:00Z').getUTCDay(), blocks, done: blocks.filter((b) => b.done).length, total: blocks.length, holidays: hByDate[d] || [], apiLinked: api.filter((x) => x.status === 'linked').length }); }
             return rows; };
@@ -5083,12 +5176,13 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
           const statMonths = [...new Set([today.slice(0, 7), from.slice(0, 7), to.slice(0, 7), ...(months.includes(query.month) ? [query.month] : [])])];
           const monthStats = {}; for (const m of statMonths) monthStats[m] = statsOf(await dayRows(m + '-01', lastDay(m)));
           const apiDays = {}; for (const r of rows) { const e = (await getApi(r.date.slice(0, 7)))[r.date] || []; if (e.length) apiDays[r.date] = e; }
-          return ok({ today, since: P.since, nowMin: L.min, tz, months, first, last, from, to, rows, notify: P.notify, apiDaily: P.apiDaily,
+          return ok({ campaigns:campaigns && {...campaigns.counts, held:campaigns.held}, today, since: P.since, nowMin: L.min, tz, months, first, last, from, to, rows, notify: P.notify, apiDaily: P.apiDaily,
             blocks: P.blocks.map((b) => ({ id: b.id, v: opVer(b, to) || b.v[b.v.length - 1] })),
             stats: { today: statsOf(todayRows), week: statsOf(weekRows), range: statsOf(rows), months: monthStats, all: statsOf(all) }, api: apiDays,
             holidaysCustom: ({ ...HOLIDAY_REMIND_DEF, ...(s.holidayRemind || {}) }).custom });
         }
-        if (R('POST', '/api/admin/ownerplan/check')) { const d = String(body.date || ''); if (!ISO.test(d) || d > today || d < first) return err(400, 'You can check off today or an earlier day of this planning.');
+        if (R('POST', '/api/admin/ownerplan/check')) {
+          if (ledger && body.id === campaignTask && body.date === today) return err(400,'Campaign completion is automatic.'); const d = String(body.date || ''); if (!ISO.test(d) || d > today || d < first) return err(400, 'You can check off today or an earlier day of this planning.');
           if (!opDay(P, d, ovAll[d]).some((b) => b.id === body.id)) return err(400, 'Unknown activity.');
           const c = (await store.get('ownercheckday:' + d)) || {}; const previous = Object.prototype.hasOwnProperty.call(c, body.id) ? c[body.id] : ((await getChk(d.slice(0, 7)))[d] || {})[body.id]; if (!!previous === (body.done !== false)) return ok({ done: body.done !== false }); c[body.id] = body.done === false ? null : Date.now(); try { await store.put('ownercheckday:' + d, c); } catch (e) { const msg = String(e?.message || ''); const reason = /10048|free usage limit|quota|limit exceeded/i.test(msg) ? 'Daily storage quota reached (resets at 07:00 Bangkok time)' : /429|rate limit|too many/i.test(msg) ? 'Storage rate limit reached' : /different request|I\/O|context/i.test(msg) ? 'Storage request context error' : 'Storage write failed'; console.error('Owner planning check write failed', reason); return err(503, reason + '. Activity was not saved.'); } return ok({ done: body.done !== false }); }
         if (R('POST', '/api/admin/ownerplan/block')) { // add · edit · delete · duplicate, for this day only or this day and all future weeks/months
@@ -7123,8 +7217,13 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
         const when = dl === 0 ? 'today' : dl === 1 ? 'tomorrow' : `in ${dl} days`; await pushAgents(s, 'holidays', { title: `🗓 ${h.name} ${when}`, body: `${h.tip} Send the ${SEASON[h.kind]?.names?.en || 'promotion'} promotion.`, url: '/intprototv?tab=promos&go=' + h.kind, tag: 'hol-' + h.id }).catch(() => {});
         const rl = (await store.get('holidayLog')) || []; rl.unshift({ at: Date.now(), id: h.id, name: h.name, days: dl, kind: h.kind }); await store.put('holidayLog', rl.slice(0, 50)); await log('marketing', `Holiday reminder: ${h.name} ${when}`); out.holidays = (out.holidays || 0) + 1; }
     } catch {}
+    if (ledger) {
+      const day = opLocal('Asia/Bangkok', Date.now()).date;
+      const {counts,held} = await campaignList(day);
+      await pushOwner(s, {title:'Daily Email Campaigns', body:counts.renew+' renewals · '+counts.trial+' trials · '+counts.expired+' expired · '+held+' held', url:'/intprototv?tab=ownerplan',tag:'campaign-'+day});
+    }
     const rcfg = renewCfg(s);
-    if (rcfg.auto && s.email.resendKey) { // renewal emails: 7 days before, on the last day, and once after it ends
+    if (!ledger && rcfg.auto && s.email.resendKey) { // renewal emails: 7 days before, on the last day, and once after it ends
       const list = await getCustomers(); let changed = false; const now = Date.now(); let n = 0;
       for (const c of list) {
         if (n >= 150) break; if (c.isTrial || c.rsOrder || c.status === 'disabled' || c.noExpiry || !(cleanEmail(c.email) || cleanEmail(c.email2)) || c.unsub || c.emailBad) continue;
@@ -7136,7 +7235,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
       }
       if (changed) await saveCustomers(list);
     }
-    if (s.email.expiryReminders && !rcfg.auto) {
+    if (!ledger && s.email.expiryReminders && !rcfg.auto) {
       const list = await getCustomers(); let changed = false;
       const days = Number(s.email.reminderDays) || 3;
       for (const c of list) {
@@ -7151,7 +7250,7 @@ export function createBackend({ store, fetchFn, cacheMs = 0, mode = 'server' }) 
       }
       if (changed) await saveCustomers(list);
     }
-    if (s.renewalOffer.auto && s.email.resendKey && !rcfg.auto) {
+    if (!ledger && s.renewalOffer.auto && s.email.resendKey && !rcfg.auto) {
       const list = await getCustomers(); const t = await sentToday();
       const left = Math.max(0, (Number(s.renewalOffer.dailyLimit) || 90) - t.n);
       const batch = renewalTargets(list, Number(s.renewalOffer.autoDays) || 3).slice(0, Math.min(50, left));
