@@ -188,21 +188,45 @@ test('public network research checks the actual business website and localizes v
   );
 });
 
-test('translation rejects untranslated Arabic and changed variables',async()=>{
-  const body={text:'Hello [Reseller Name] 20%',lang:'ar'};
-  for(const response of [body.text,'مرحبا 20%','مرحبا [Reseller Name] 30%']){
-    await assert.rejects(translate({},body,null,{run:async()=>({response})}));
+test('translation rejects untranslated Arabic and changed variables', async () => {
+  const body = { text: 'Hello [Reseller Name] 20%', lang: 'ar' };
+  for (const response of [body.text, 'مرحبا 20%', 'مرحبا [Reseller Name] 30%']) {
+    await assert.rejects(translate({}, body, null, { run: async () => ({ response }) }));
   }
 });
 
-test('only validated HTTPS redirects on the operator domain are followed',async()=>{
-  const {verifyBusiness}=await import('../worker/research.js');
-  const urls=new Set([business.source]);
-  const fetcher=async (url,opts)=>{
-    assert.equal(opts.redirect,'manual');
-    if(url==='https://example.org/')return Response.redirect('https://www.example.org/');
-    return new Response('Example Company Canada licensed IPTV reseller +12025550101',{headers:{'content-type':'text/html'}});
+test('only validated HTTPS redirects on the operator domain are followed', async () => {
+  const { verifyBusiness } = await import('../worker/research.js');
+  const urls = new Set([business.source]);
+  const fetcher = async (url, opts) => {
+    assert.equal(opts.redirect, 'manual');
+    if (url === 'https://example.org/') return Response.redirect('https://www.example.org/');
+    return new Response('Example Company Canada licensed IPTV reseller +12025550101', {
+      headers: { 'content-type': 'text/html' },
+    });
   };
-  assert.equal((await verifyBusiness(business,urls,fetcher)).website,'https://www.example.org');
-  assert.equal(await verifyBusiness(business,urls,async()=>Response.redirect('https://other.example.org/')),undefined);
+  assert.equal((await verifyBusiness(business, urls, fetcher)).website, 'https://www.example.org');
+  assert.equal(
+    await verifyBusiness(business, urls, async () => Response.redirect('https://other.example.org/')),
+    undefined,
+  );
+});
+
+test('operator page can supply an optional advertised email but not a guessed address', async () => {
+  const { verifyBusiness } = await import('../worker/research.js');
+  const get = (extra) =>
+    verifyBusiness(
+      { ...business, email: 'guess@example.org' },
+      new Set([business.source]),
+      async () =>
+        new Response('Example Company in Canada, licensed IPTV wholesale reseller +12025550101 ' + extra, {
+          headers: { 'content-type': 'text/html' },
+        }),
+    );
+  assert.equal(
+    (await get('<a href="mailto:Sales@example.org">Contact sales</a>')).email,
+    'sales@example.org',
+  );
+  assert.equal((await get('')).email, '');
+  assert.equal((await get('sales@example.org info@example.org')).email, '');
 });

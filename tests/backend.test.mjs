@@ -3136,3 +3136,39 @@ test('Promotion Resellers uses current staff rights and owner approval, not clie
  assert.equal((await call(owner,{action:'activate',template:'discount20',confirm:true,revision:0})).status,200);
  assert.ok((await x.call('GET','/api/admin/log',{},owner)).json.some(x=>x.msg.includes('Promotion Resellers · activate')));
 });
+
+test('HTML reseller credit emails require independent opt-in, approval and confirmation, with history and opt-out',async()=>{
+ const {initialPromotions}=await import('../public/promotion-resellers.js');
+ const {operate,finishEmail,unsubscribeCredit}=await import('../worker/promotions.js');
+ const x=setup(),token=await adminToken(x),d=initialPromotions(),mail=[];
+ const directory={execute:(actor,b)=>{try{return operate(d,actor,b)}catch(e){return {error:e.message}}},
+   mailResult:(...args)=>finishEmail(d,...args),unsubscribe:t=>unsubscribeCredit(d,t)};
+ await x.call('PUT','/api/admin/settings',{email:{resendKey:'re_test',from:'App <no-reply@example.com>',appUrl:'https://example.com'}},token);
+ const be=createBackend({store:x.store,directory,fetchFn:async(url,init)=>{
+   if(url==='https://api.resend.com/emails'){mail.push(JSON.parse(init.body));assert.ok(init.headers['Idempotency-Key'])}
+   return Response.json({id:'test-provider-id'});
+ }});
+ const post=(action,body={})=>be.handle({method:'POST',path:'/api/admin/promotion-resellers',token,body:{action,revision:d.revision,...body},query:{}});
+ await post('add',{rows:[{phone:'+12025550123',email:'Example@example.org',name:'Shop <test>',source:'https://example.org'}]});
+ const id=d.leads[0].id,offer={id,template:'discount20',lang:'en'};
+ assert.equal((await post('mailpreview',offer)).status,400);
+ await post('emailconsent',{id,proof:'Explicit request',confirm:true});
+ assert.equal((await post('mailpreview',offer)).status,400);
+ await post('activate',{...offer,confirm:true});
+ const preview=await post('mailpreview',offer);
+ assert.match(preview.json.html,/Shop &lt;test&gt;/);
+ assert.match(preview.json.subject,/20% OFF/);
+ assert.equal((await post('mailsend',offer)).status,400);
+ assert.equal(mail.length,0);
+ const send=await post('mailsend',{...offer,confirm:true});
+ assert.equal(send.status,200,JSON.stringify(send.json));
+ assert.equal(mail.length,1);
+ assert.equal(mail[0].to[0],'example@example.org');
+ assert.equal(d.history[0].channel,'Email');
+ assert.equal((await post('mailsend',{...offer,confirm:true})).status,400);
+ const t=mail[0].html.match(/#unsub=(pr-[a-f0-9-]+)/)[1];
+ assert.equal((await be.handle({method:'POST',path:'/api/unsub',body:{t},query:{}})).status,200);
+ assert.ok(d.leads[0].emailOut);
+ assert.equal((await post('mailpreview',offer)).status,400);
+ assert.equal(mail.length,1);
+});

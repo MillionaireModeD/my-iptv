@@ -243,7 +243,7 @@ export class CampaignLedger extends DurableObject {
 }
 
 import {initialPromotions,bangkok} from '../public/promotion-resellers.js';
-import {operate,addContacts} from './promotions.js';
+import {operate,addContacts,finishEmail,unsubscribeCredit} from './promotions.js';
 import {discover,translate,supportsSearch,directoryDiscovery} from './research.js';
 
 // All reads and writes for one directory are synchronous SQL transactions.
@@ -277,6 +277,12 @@ export class PromotionDirectory extends DurableObject {
     if(before!==d.revision)this.save(d);
     return result;
   }
+  mailResult(key,receipt,accepted){
+    const d=this.read();finishEmail(d,key,receipt,accepted);this.save(d);
+  }
+  unsubscribe(token){
+    const d=this.read();if(unsubscribeCredit(d,token))this.save(d);
+  }
   snapshot(){return this.read()}
   restore(data){
     const live=this.read();
@@ -285,11 +291,13 @@ export class PromotionDirectory extends DurableObject {
     const removed=[...live.leads,...data.leads].filter(c=>c.status==='Removed');
     const blocked=new Set(removed.flatMap(c=>c.aliases||[]));
     const next=initialPromotions();
+    next.emailReceipts={...data.emailReceipts,...live.emailReceipts};
+    const optedOut=new Set(live.leads.filter(c=>c.emailOut).map(c=>c.email));
     next.leads=[...new Map(removed.map(c=>[c.id,c])).values()];
     for(const c of data.leads){
-      if(c.status==='Removed'||[c.phone,c.whatsapp,...(c.aliases||[])].some(n=>blocked.has(n)))continue;
+      if(c.status==='Removed'||[c.email,c.phone,c.whatsapp,...(c.aliases||[])].some(n=>blocked.has(n)))continue;
       addContacts(next,[c],'restore');
-      Object.assign(next.leads.at(-1),{...c,open:null,consent:'Unknown'});
+      Object.assign(next.leads.at(-1),{...c,open:null,consent:'Unknown',emailAt:null,emailOut:c.emailOut||optedOut.has(c.email)});
     }
     const ids=new Set(next.leads.filter(c=>c.status!=='Removed').map(c=>c.id));
     next.history=data.history.filter(h=>ids.has(h.lead));
