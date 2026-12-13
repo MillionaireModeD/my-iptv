@@ -132,7 +132,7 @@ test('approved offer, manual confirmation, history, owner revenue and redaction'
   assert.match(csv([{ name: '=1+1' }]), /'=1/);
 });
 test('research only imports cited public numbers and rejects invented translations', async () => {
-  const ai = { apiKey: 'test-only' };
+  const ai = { apiKey: 'sk-00000000000000000000000' };
   const page = '<p>Example Company in Canada. Licensed IPTV wholesale reseller. +1 202 555 0101</p>';
   const request = async (url) =>
     String(url).includes('api.openai.com')
@@ -161,5 +161,29 @@ test('research only imports cited public numbers and rejects invented translatio
     translate(ai, { lang: 'fr', text: '[Discount]%' }, async () =>
       Response.json({ output: [{ content: [{ text: '90%' }] }] }),
     ),
+  );
+});
+
+test('public network research checks the actual business website and localizes via Workers AI', async () => {
+  const { directoryDiscovery, supportsSearch } = await import('../worker/research.js');
+  assert.ok(!supportsSearch({ provider: 'openrouter', apiKey: 'https://example.com' }));
+  const request = async (url) => {
+    if (url.includes('peeringdb.com'))
+      return Response.json({ data: [{ name: 'Example Company', website: business.source, notes: 'IPTV' }] });
+    return new Response('Example Company in Canada. Licensed IPTV wholesale reseller. +1 202 555 0101', {
+      headers: { 'content-type': 'text/html' },
+    });
+  };
+  const ai = { run: async () => ({ response: JSON.stringify(business) }) };
+  const result = await directoryDiscovery(ai, '2026-12-13', request);
+  assert.equal(result.checked, 1);
+  assert.equal(result.rows[0].phone, business.phone);
+  assert.equal(
+    (
+      await translate({}, { lang: 'fr', text: 'Hello [Reseller Name]' }, request, {
+        run: async () => ({ response: 'Bonjour [Reseller Name]' }),
+      })
+    ).text,
+    'Bonjour [Reseller Name]',
   );
 });
