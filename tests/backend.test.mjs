@@ -3110,3 +3110,29 @@ test('Daily Email Campaigns require confirmation, filter, rotate, deduplicate an
   list[8].expiresAt=Date.now()+60000;await x.store.put('customers',list);
   assert.ok(!(await plan()).done);
 });
+
+test('Promotion Resellers uses current staff rights and owner approval, not client privileges',async()=>{
+ const {initialPromotions}=await import('../public/promotion-resellers.js');
+ const {operate}=await import('../worker/promotions.js');
+ const x=setup(),owner=await adminToken(x),d=initialPromotions();
+ const directory={execute:(actor,b)=>{try{return operate(d,actor,b)}catch(e){return {error:e.message}}},snapshot:()=>d};
+ const be=createBackend({store:x.store,directory});
+ const path='/api/admin/promotion-resellers';
+ const call=(token,body)=>be.handle({token,path,method:body?'POST':'GET',body:body||{},query:{}});
+ assert.equal((await call()).status,401);
+ assert.ok((await call(owner)).json.owner);
+ for(const view of [false,true]){
+  const username=view?'prviewer':'prnone';
+  const created=await x.call('POST','/api/admin/team',{name:username,username,password:'test-only-89',role:'Sales Agent',perms:view?['pr_view']:['customers_view']},owner);
+  assert.equal(created.status,200);
+  const r=await x.call('POST','/api/login',{username,password:'test-only-89'});
+  const token=r.json.token;
+  await signBylaws(x,token);
+  const res=await call(token);
+  assert.equal(res.status,view?200:403,JSON.stringify(res.json));
+  assert.equal((await call(token,{action:'activate',template:'discount20',confirm:true,revision:0,owner:true})).status,403);
+  assert.equal((await call(token,{action:'export',rights:['export']})).status,403);
+ }
+ assert.equal((await call(owner,{action:'activate',template:'discount20',confirm:true,revision:0})).status,200);
+ assert.ok((await x.call('GET','/api/admin/log',{},owner)).json.some(x=>x.msg.includes('Promotion Resellers · activate')));
+});

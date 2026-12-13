@@ -1,0 +1,341 @@
+import {
+  bangkok,
+  createResellerLead,
+  normalizeResellerPhone,
+  changeResellerStatus,
+  eligible,
+  renderOffer,
+  languages,
+} from '../public/promotion-resellers.js';
+
+const id = () => crypto.randomUUID();
+function check(ok, msg = 'Invalid input') {
+  if (!ok) throw Error(msg);
+}
+function clean(value, n = 200) {
+  const s = String(value ?? '').trim();
+  check(s.length <= n && !s.includes('\0'), 'Text too long or invalid');
+  return s;
+}
+function date(value) {
+  const s = clean(value, 10);
+  check(
+    !s ||
+      (/^\d{4}-\d\d-\d\d$/.test(s) &&
+        Number.isFinite(Date.parse(s)) &&
+        new Date(s).toISOString().startsWith(s)),
+    'Invalid date',
+  );
+  return s;
+}
+function number(value, min = 0, max = 1e9, integer = false) {
+  if (value == null || value === '') return '';
+  const n = Number(value);
+  check(
+    Number.isFinite(n) &&
+      n >= min &&
+      n <= max &&
+      (integer ? Number.isInteger(n) : Math.abs(n * 100 - Math.round(n * 100)) < 1e-5),
+    'Invalid amount or quantity',
+  );
+  return n;
+}
+function contact(b) {
+  const lead = createResellerLead(b);
+  const website = clean(b.website, 500),
+    email = clean(b.email, 254);
+  check(
+    lead.source.length <= 1000 &&
+      (!website || (/^https:\/\/[^\s]+$/.test(website) && !new URL(website).username)),
+    'Use HTTPS links',
+  );
+  check(!email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'Invalid email');
+  return {
+    ...lead,
+    website,
+    email,
+    whatsapp: b.whatsapp ? normalizeResellerPhone(b.whatsapp) : '',
+    notes: clean(b.notes, 3000),
+    follow: date(b.follow),
+  };
+}
+const phones = (c) => [...new Set([c.phone, c.whatsapp, ...(c.aliases || [])].filter(Boolean))];
+function suppress(d, c, actor) {
+  for (const h of d.history)
+    if (h.lead === c.id)
+      Object.assign(h, { name: 'Removed', notes: '', response: '', follow: '', status: 'Removed' });
+  const removed = {
+    id: c.id,
+    status: 'Removed',
+    consent: 'Opted out',
+    aliases: phones(c),
+    createdAt: c.createdAt,
+    removedAt: new Date().toISOString(),
+    actor,
+  };
+  d.leads[d.leads.indexOf(c)] = removed;
+}
+function unique(d, x, except) {
+  check(
+    !d.leads.some((c) => c !== except && phones(c).some((n) => phones(x).includes(n))),
+    'Duplicate or suppressed number',
+  );
+}
+export function addContacts(d, rows, actor, partial = false) {
+  check(Array.isArray(rows) && rows.length > 0 && rows.length <= 200, 'Import 1–200 records');
+  let added = 0;
+  for (const b of rows) {
+    try {
+      const x = contact(b);
+      unique(d, x);
+      d.leads.push({ ...x, id: id(), consent: 'Unknown', actor });
+      added++;
+    } catch (e) {
+      if (!partial) throw e;
+    }
+  }
+  return added;
+}
+function offer(b) {
+  const t = {
+    title: clean(b.title, 120),
+    body: clean(b.body, 4000),
+    discount: number(b.discount, 5, 50),
+    quantity: number(b.quantity, 1, 1e8, true),
+    bonus: number(b.bonus, 1, 1e8, true),
+    duration: clean(b.duration, 80),
+    original: number(b.original),
+    price: number(b.price),
+    start: date(b.start),
+    end: date(b.end),
+    panels: clean(b.panels, 500),
+  };
+  for (const l of ['fr', 'ar', 'es']) t[l] = clean(b[l], 5000);
+  check(
+    t.title && t.body && (!t.end || !t.start || t.end >= t.start),
+    'Title, message and valid date range required',
+  );
+  check(!t.bonus || t.quantity, 'Set buy quantity with bonus credits');
+  if (t.original !== '' && t.price !== '') {
+    check(t.price <= t.original, 'Price exceeds original');
+    if (t.discount)
+      check(
+        Math.round(t.original * (100 - t.discount) + 1e-7) === Math.round(t.price * 100),
+        'Price and discount differ',
+      );
+  }
+  for (const msg of [t.body, t.fr, t.ar, t.es]) {
+    for (const m of msg.matchAll(/(\d+(?:\.\d+)?)\s*%/g))
+      check(+m[1] === t.discount, 'Message discount differs from configured offer');
+  }
+  return t;
+}
+export function operate(d, user, b) {
+  const { owner, actor, rights } = user;
+  const allow = (p) => owner || rights.includes(p);
+  const need = (p) => check(allow(p), 'Permission denied');
+  need('view');
+  const now = Date.now(),
+    day = bangkok(now);
+  const { action } = b;
+  if (action === 'read') {
+    return {
+      revision: d.revision,
+      today: day,
+      owner,
+      rights,
+      research: d.research,
+      runs: d.runs,
+      leads: d.leads.map(({ aliases, open, ...c }) => c),
+      templates: d.templates.filter(
+        (t) => owner || (t.approved && t.enabled && (allow('prepare') || allow('contact') || allow('stats'))),
+      ),
+      history: d.history.map(({ amount, cost, ...h }) => (owner ? { ...h, amount, cost } : h)),
+    };
+  }
+  if (action === 'export') {
+    need('export');
+    return { rows: d.leads.filter((c) => c.status !== 'Removed').map(({ aliases, ...c }) => c) };
+  }
+  check(b.revision === d.revision, 'Data changed. Refresh and try again.');
+  const c = d.leads.find((x) => x.id === b.id),
+    t = d.templates.find((x) => x.id === b.template);
+  const active = () => check(c && c.status !== 'Removed', 'Inactive or missing contact');
+  const ownerOnly = () => check(owner, 'Owner approval required');
+  let result = {};
+  switch (action) {
+    case 'add':
+      need('add');
+      result.added = addContacts(d, b.rows, actor);
+      break;
+    case 'edit': {
+      need('edit');
+      active();
+      const x = contact({ ...c, ...b.fields });
+      unique(d, x, c);
+      const changed = x.phone !== c.phone || x.whatsapp !== c.whatsapp;
+      Object.assign(c, { ...x, aliases: phones(c), status: c.status, createdAt: c.createdAt });
+      if (changed) Object.assign(c, { consent: 'Unknown', proof: '', consentedAt: null, open: null });
+      break;
+    }
+    case 'consent':
+      need('edit');
+      active();
+      check(
+        c.whatsapp && clean(b.proof, 500) && b.confirm === true,
+        'Record explicit WhatsApp permission first',
+      );
+      Object.assign(c, {
+        consent: 'Opted in',
+        proof: clean(b.proof, 500),
+        consentedAt: now,
+        consentedBy: actor,
+      });
+      break;
+    case 'remove':
+    case 'optout':
+      if (action === 'remove') need('remove');
+      else check(allow('contact') || allow('edit'), 'Permission denied');
+      active();
+      suppress(d, c, actor);
+      break;
+    case 'response': {
+      need('status');
+      active();
+      check(b.status !== 'Removed', 'Use remove');
+      if (b.status === 'On trial' || c.status === 'On trial') need('trials');
+      const response = clean(b.response, 1500);
+      check(b.confirm === true && response, 'A confirmed response is required');
+      const follow = date(b.follow);
+      (c.responses ??= []).unshift({ at: now, actor, response, status: b.status, follow });
+      Object.assign(c, changeResellerStatus(c, b.status), { response, follow });
+      const h = d.history.find((x) => x.lead === c.id && (!b.history || x.id === b.history));
+      if (h)
+        Object.assign(h, {
+          response,
+          status: c.status,
+          follow,
+          notes: clean(b.notes ?? h.notes, 1500),
+          respondedBy: actor,
+        });
+      break;
+    }
+    case 'template': {
+      ownerOnly();
+      const x = offer(b.fields);
+      if (b.template) check(t, 'Template not found');
+      const record = { ...x, id: t?.id || id(), approved: false, enabled: false };
+      if (t) d.templates[d.templates.indexOf(t)] = record;
+      else d.templates.push(record);
+      break;
+    }
+    case 'delete':
+    case 'duplicate':
+    case 'activate':
+    case 'disable':
+      ownerOnly();
+      check(t, 'Unknown template');
+      if (action === 'delete') d.templates.splice(d.templates.indexOf(t), 1);
+      if (action === 'duplicate')
+        d.templates.push({
+          ...t,
+          id: id(),
+          title: t.title.slice(0, 110) + ' copy',
+          approved: false,
+          enabled: false,
+          approvedAt: null,
+        });
+      if (action === 'disable') t.enabled = false;
+      if (action === 'activate') {
+        check(b.confirm === true && (!t.end || t.end >= day), 'Approve an unexpired offer');
+        offer(t);
+        for (const l of Object.keys(languages))
+          if (l === 'en' || t[l])
+            check(
+              !/\[[^\]]+\]/.test(renderOffer(t, { name: 'X', panel: 'X', country: 'X', whatsapp: 'X' }, l)),
+              'Fill all template variables before approval',
+            );
+        Object.assign(t, { approved: true, enabled: true, approvedAt: now, approvedBy: actor });
+      }
+      break;
+    case 'preview':
+    case 'open':
+    case 'sent': {
+      active();
+      need('prepare');
+      check(
+        t && eligible(t, c, day) && Object.hasOwn(languages, b.lang),
+        'Offer not active or panel ineligible',
+      );
+      check(c.consent === 'Opted in' && c.whatsapp, 'WhatsApp permission required');
+      const message = renderOffer(t, c, b.lang);
+      check(message && !/\[[^\]]+\]/.test(message), 'Missing translation or variables');
+      if (action === 'preview') return { message };
+      need('contact');
+      if (action === 'open') {
+        c.open = { key: id(), actor, userId: user.userId, template: t.id, lang: b.lang, at: now };
+        result = {
+          key: c.open.key,
+          url: 'https://wa.me/' + c.whatsapp.slice(1) + '?text=' + encodeURIComponent(message),
+        };
+      } else {
+        check(
+          b.confirm === true &&
+            c.open?.key === b.key &&
+            c.open.actor === actor &&
+            c.open.userId === user.userId &&
+            c.open.template === t.id &&
+            c.open.lang === b.lang &&
+            now - c.open.at < 3600000,
+          'Open WhatsApp first and confirm the manual send',
+        );
+        delete c.open;
+        c.last = now;
+        c.follow = date(b.follow);
+        d.history.unshift({
+          id: id(),
+          lead: c.id,
+          name: c.name,
+          country: c.country,
+          panel: c.panel,
+          template: t.title,
+          offer: t.id,
+          discount: t.discount,
+          quantity: t.quantity,
+          bonus: t.bonus,
+          lang: b.lang,
+          at: now,
+          agent: actor,
+          status: 'Pending',
+          follow: c.follow,
+          notes: clean(b.notes, 1500),
+        });
+      }
+      break;
+    }
+    case 'purchase': {
+      ownerOnly();
+      const h = d.history.find((x) => x.id === b.history);
+      const amount = number(b.amount, 0.01),
+        cost = number(b.cost);
+      check(
+        h && !h.purchased && amount && cost !== '' && b.confirm === true,
+        'Confirm a new purchase and its cost',
+      );
+      Object.assign(h, { amount, cost, purchased: now, confirmedBy: actor });
+      break;
+    }
+    case 'schedule':
+      ownerOnly();
+      d.research = b.enabled === true;
+      break;
+    default:
+      throw Error('Unknown operation');
+  }
+  if (c && c.status !== 'Removed' && d.leads.includes(c)) {
+    c.updatedAt = new Date(now).toISOString();
+    c.updatedBy = actor;
+  }
+  d.revision++;
+  return { ...result, revision: d.revision };
+}

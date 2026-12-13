@@ -1,3 +1,4 @@
+import { promotionPermissions } from './promotion-resellers.js';
 // core.js — shared backend logic.
 // Runs inside the Cloudflare Worker (real mode) and inside the browser (demo mode).
 import { PROMO_TEMPLATES, PROMO_CATEGORIES, promoTemplate } from './promo-templates.js';
@@ -375,6 +376,7 @@ const XTREAM_ACTIONS = new Set([
 
 // Permission registry: [key, label, module]. The module is only for grouping in the UI.
 export const PERMS = [
+  ...Object.entries(promotionPermissions).map(([key,title])=>['pr_'+key,title,'Promotion Resellers']),
   ['customers_view', 'See customers & subscriptions', 'Customers'],
   ['customers_edit', 'Add, edit, renew, enable/disable customers', 'Customers'],
   ['customers_delete', 'Delete customers', 'Customers'],
@@ -434,6 +436,7 @@ export const ROLE_PRESETS = {
   'Full access': GRANTABLE_KEYS,
 };
 function permFor(method, path, body) {
+  if (path === '/api/admin/promotion-resellers') return 'pr_view';
   if (['/api/admin/me', '/api/admin/email/status', '/api/admin/stats', '/api/admin/panel/credits', '/api/admin/me/password'].includes(path) || path.startsWith('/api/admin/2fa')) return null;
   if (path.startsWith('/api/admin/tickets') || path.startsWith('/api/admin/chat') || path.startsWith('/api/admin/receipts') || path === '/api/admin/sync') return method === 'GET' ? 'customers_view' : 'customers_edit';
   // Anyone on the team can file a problem report; only disputes-permitted staff can view and process the tracker.
@@ -2012,7 +2015,7 @@ export function renderCampaign(s, campaign, person = null, part = 'all') {
   };
 }
 
-export function createBackend({ ledger, store, fetchFn, cacheMs = 0, mode = 'server' }) {
+export function createBackend({ directory, researchNow, translateOffer, production = false, ledger, store, fetchFn, cacheMs = 0, mode = 'server' }) {
   let sCache = null, sAt = 0;
   const aiPhotoQuotaQueues = new Map();
   async function reserveAiPhotoAttempt(key) {
@@ -2036,6 +2039,7 @@ export function createBackend({ ledger, store, fetchFn, cacheMs = 0, mode = 'ser
   // First run: create the default admin (username "Iptv", password "Iptv"). Change it after signing in.
   async function getAdmin() {
     let a = await store.get('admin');
+    if (production && (!a || a.isDefault)) throw Error('Owner configuration required');
     if (!a) {
       const salt = uid(8);
       a = { username: 'Iptv', salt, hash: await hashPassword('Iptv', salt), isDefault: true };
@@ -3598,7 +3602,7 @@ export function createBackend({ ledger, store, fetchFn, cacheMs = 0, mode = 'ser
         return ok({ ok: true });
       }
       if (R('POST', '/api/setup')) {
-        if (await store.get('admin')) return err(403, 'Admin already exists.');
+        if (production || await store.get('admin')) return err(403, 'Admin already exists.');
         const username = String(body.username || '').trim();
         if (username.length < 3 || String(body.password || '').length < 6) return err(400, 'Username needs 3+ characters and password 6+.');
         const salt = uid(8);
@@ -4073,6 +4077,26 @@ export function createBackend({ ledger, store, fetchFn, cacheMs = 0, mode = 'ser
         checkedIn = !!attOpen(await getAtt(), member.id);
         const allow = path === '/api/admin/me' || path === '/api/admin/attendance' || path.startsWith('/api/admin/2fa') || path.startsWith('/api/admin/bylaws') || path === '/api/admin/me/password' || path === '/api/admin/guide';
         if (!checkedIn && !allow) return err(403, 'checkin_required');
+      }
+      if (path === '/api/admin/promotion-resellers') {
+        if (!directory) return err(503,'Reseller storage unavailable');
+        if (!['GET','POST'].includes(method)) return err(405,'Use GET or POST');
+        const action=method==='GET'?'read':body.action;
+        if (!/^[a-z]{3,16}$/.test(action)) return err(400,'Select an operation');
+        const user={actor:actorName,userId:ses.id,owner:isOwner,rights:Object.keys(promotionPermissions).filter(k=>can('pr_'+k))};
+        let result;
+        if (['translate','research'].includes(action)) {
+          if (!isOwner) return err(403,'Owner only');
+          try { result=action==='translate'?await translateOffer(s.ai,body):await researchNow(); }
+          catch(e){return err(502,e.message)}
+        } else result=await directory.execute(user,{...body,action});
+        if (result.error) return err(result.error==='Permission denied'||result.error==='Owner approval required'?403:400,result.error);
+        if (action!=='read') {
+          const target=String(body.id||body.template||body.history||'').replace(/[^a-zA-Z0-9-]/g,'').slice(0,40);
+          try { await log('marketing','Promotion Resellers · '+action+' '+target); }
+          catch { console.warn('Reseller activity log temporarily unavailable',action); }
+        }
+        return ok(result);
       }
       if (R('GET', '/api/admin/diag')) { // owner-only: what devices reported
         if (!isOwner) return err(403, 'Only the owner can see client diagnostics.');
@@ -5935,7 +5959,7 @@ export function createBackend({ ledger, store, fetchFn, cacheMs = 0, mode = 'ser
       if (R('POST', '/api/admin/orders/organize')) { // owner: full backup first, then only ADDS the original order date (orderAt). Order numbers are never changed.
         const list = await getCustomers(); const sales = await getSales();
         const at = Date.now(); const key = 'backup:' + at;
-        await store.put(key, { version: 2, exportedAt: at, settings: s, customers: list, sales, tx: await getTx(), stock: await getStock(), resellers: await getResellers(), ibo: (await store.get('ibo')) || [] });
+        await store.put(key, { version: 2, promotionResellers: directory && isOwner ? await directory.snapshot() : undefined, exportedAt: at, settings: s, customers: list, sales, tx: await getTx(), stock: await getStock(), resellers: await getResellers(), ibo: (await store.get('ibo')) || [] });
         const bl = ((await store.get('backups')) || []); bl.unshift({ key, at, customers: list.length, why: 'Before organizing order numbers' });
         for (const old of bl.slice(5)) await store.del(old.key); await store.put('backups', bl.slice(0, 5));
         const first = new Map(); for (const x of sales) if (x.customerId && Number(x.at) && (!first.has(x.customerId) || x.at < first.get(x.customerId))) first.set(x.customerId, Number(x.at));
@@ -7143,9 +7167,10 @@ export function createBackend({ ledger, store, fetchFn, cacheMs = 0, mode = 'ser
         await log('customer', `Imported ${added} clients${skipped ? ` (${skipped} skipped: already exist)` : ''}`);
         return ok({ added, skipped, total: list.length });
       }
-      if (R('GET', '/api/admin/backup')) return ok({ version: 2, exportedAt: Date.now(), settings: s, customers: await getCustomers(), sales: await getSales(), tx: await getTx(), stock: await getStock(), resellers: await getResellers(), accounts: await getAccounts() });
+      if (R('GET', '/api/admin/backup')) return ok({ version: 2, promotionResellers: directory && isOwner ? await directory.snapshot() : undefined, exportedAt: Date.now(), settings: s, customers: await getCustomers(), sales: await getSales(), tx: await getTx(), stock: await getStock(), resellers: await getResellers(), accounts: await getAccounts() });
       if (R('POST', '/api/admin/restore')) {
         if (!isObj(body.settings) || !Array.isArray(body.customers)) return err(400, 'This is not a valid backup file.');
+        if (directory && body.promotionResellers && isOwner) await directory.restore(body.promotionResellers);
         const next = deepMerge(DEFAULT_SETTINGS(), body.settings);
         next.security.proxySecret = s.security.proxySecret;
         await saveSettings(next);

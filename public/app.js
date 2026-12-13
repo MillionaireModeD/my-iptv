@@ -1,4 +1,4 @@
-import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=140';
+import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=149';
 import { loadLogos, logosReady, findLogo } from './logos.js?v=83';
 import { siteHtml, ensureSiteLang } from './site.js?v=124';
 import { ic } from './icons.js?v=102';
@@ -567,6 +567,7 @@ const ADMIN_TABS = [
   ['planview', '🗓️', 'Planning overview', null, 'Home', 'owner planning synced read only schedule months december 2075 agent team'],
   ['workplan', '📌', 'Work planning', null, 'Home', 'schedule planning planner tasks check off rules daily weekly agent work google sheets meeting'],
   ['customers', '👥', 'Customers', 'customers_view', 'Customers', 'clients users add renew whatsapp'],
+  ['promotion-resellers','📣','Promotion Resellers','pr_view','Reseller','wholesale credit promotions leads whatsapp'],
   ['resellers', '🤝', 'Resellers', 'resellers', 'Customers', 'reseller rsl credits packages rank purchases orders email'],
   ['trialq', '⏳', 'Trial queue', 'customers_view', 'Customers', 'free trial agents claim process pending all agents'],
   ['alerts', '🚨', 'Alerts', 'customers_view', 'Customers', 'expiring expired trials attention reminders follow up'],
@@ -731,6 +732,10 @@ async function renderAdmin() {
     else if (t === 'profits') body.innerHTML = await adminProfits(s);
     else if (t === 'stock') body.innerHTML = await adminStock(s);
     else if (t === 'sales') body.innerHTML = await adminSalesPage();
+    else if (t === 'promotion-resellers') {
+      const {openDirectory}=await import('./promotion-directory.js?v=1');
+      await openDirectory(body,{api,modal,closeModal,toast,field,esc,download});
+    }
     else if (t === 'resellers') body.innerHTML = await adminResellerPage();
     else if (t === 'trial') body.innerHTML = (await adminPool()) + adminTrial(s);
     else if (t === 'userdash') body.innerHTML = adminUserDash(s);
