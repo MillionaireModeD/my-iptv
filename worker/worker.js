@@ -230,7 +230,7 @@ export class CampaignLedger extends DurableObject {
   }
   status(day) {
     const sent = {}, held = {};
-    for (const row of this.sql.exec("SELECT id,sent FROM sends WHERE kind!='renew' OR sent IS NULL OR sent>=?",Date.now()-86400000)) {
+    for (const row of this.sql.exec("SELECT id,sent FROM sends WHERE sent IS NULL OR sent>=?",Date.now()-86400000)) {
       if (row.sent) sent[row.id] = row.sent;
       else held[row.id] = true;
     }

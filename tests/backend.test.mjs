@@ -3185,7 +3185,7 @@ test('HTML reseller credit emails require independent opt-in, approval and confi
  assert.equal(mail.length,1);
 });
 
-test('renewal recipients return at midnight in Bangkok while other promotions stay deduplicated',async()=>{
+test('all three campaign queues reset at Bangkok midnight and preserve holds',async()=>{
  const realNow=Date.now;
  let now=Date.parse('2026-12-18T16:59:00Z');
  Date.now=()=>now;
@@ -3211,13 +3211,13 @@ test('renewal recipients return at midnight in Bangkok while other promotions st
     assert.deepEqual(await ids(kind),[]);
   }
   now+=120000;
-  const next=await ids('renew');
-  assert.equal(next.length,1);
-  assert.match(next[0],/:2026-12-19$/);
-  assert.deepEqual(await ids('trial'),[]);
-  assert.deepEqual(await ids('expired'),[]);
-  held[next[0]]=true;
+  for(const kind of ['renew','trial','expired']){
+    const next=await ids(kind);
+    assert.equal(next.length,1);
+    assert.match(next[0],/:2026-12-19$/);
+    held[next[0]]=true;
+  }
   now+=86400000;
-  assert.deepEqual(await ids('renew'),[]);
+  for(const kind of ['renew','trial','expired']) assert.deepEqual(await ids(kind),[]);
  } finally { Date.now=realNow; }
 });

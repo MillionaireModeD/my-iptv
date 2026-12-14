@@ -16,6 +16,7 @@ test('campaign controls on all seven days in day and week views', () => {
       const html=rowHtml(block,{date},data,compact);
       assert.equal(html.match(/data-act="daily-send"/g)?.length,3);
       assert.match(html,/Sends now/);
+      assert.equal(html.match(/Once per Bangkok day/g)?.length,3);
       assert.match(html,/Refresh from Customers/);
       assert.doesNotMatch(rowHtml({...block,id:'other'},{date},data,compact),/daily-send/);
     }
