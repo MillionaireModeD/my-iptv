@@ -1,4 +1,4 @@
-import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=154';
+import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=155';
 import { loadLogos, logosReady, findLogo } from './logos.js?v=83';
 import { siteHtml, ensureSiteLang } from './site.js?v=124';
 import { ic } from './icons.js?v=102';
@@ -6371,8 +6371,8 @@ function campaignButtons(counts) {
     <button class="btn sm ghost" data-act="daily-refresh">Refresh from Customers</button>
     <small>Live customer list · Sends now and updates today’s task</small>
     ${Object.entries(dailyLabels).map(([kind,label]) => `<button class="btn sm primary" style="white-space:normal;height:auto;min-width:0;overflow-wrap:anywhere;width:100%;padding-inline:4px" data-act="daily-send" data-kind="${kind}" ${!counts[kind] || campaignBusy ? 'disabled' : ''}>${label} (${counts[kind]})</button>
-    <small>${{renew:'Next 7 days · Models 1–4',trial:'50% OFF',expired:'New Year 2027 Gift · 40% OFF'}[kind]}</small>
-    ${counts.breakdown?.[kind] ? '<small>'+counts[kind]+' ready · '+counts.breakdown[kind].sent+' already sent · '+counts.breakdown[kind].held+' held · '+counts.breakdown[kind].excluded+' excluded</small>' : ''}`).join('')}
+    <small>${{renew:'Next 7 days · Models 1–4 · New and returning customers · Once per Bangkok day',trial:'50% OFF',expired:'New Year 2027 Gift · 40% OFF'}[kind]}</small>
+    ${counts.breakdown?.[kind] ? '<small>'+counts[kind]+' ready · '+counts.breakdown[kind].sent+(kind==='renew'?' sent today · ':' already sent · ')+counts.breakdown[kind].held+' held · '+counts.breakdown[kind].excluded+' excluded</small>' : ''}`).join('')}
     ${counts.held ? '<small>'+counts.held+' in progress or awaiting delivery verification</small>' : ''}
     </div>`;
 }
@@ -6385,7 +6385,7 @@ async function dailySend(el) {
   try {
     const {ids,percent} = await post({preview:true});
     if (!ids.length) return toast('No eligible recipients.');
-    const offer = kind === 'renew' ? 'Renewal models 1–4' : kind === 'trial' ? 'Trial · 50% OFF' : 'New Year 2027 Gift · 40% OFF';
+    const offer = kind === 'renew' ? 'Renewal models 1–4 · Includes customers emailed on earlier days' : kind === 'trial' ? 'Trial · 50% OFF' : 'New Year 2027 Gift · 40% OFF';
     if (percent !== {renew:0,trial:50,expired:40}[kind]) throw Error('Discount mismatch');
     if (!confirm(offer+'\n'+(percent ? 'Confirm support will honor this discount.\n' : '')+'Send to '+ids.length+' currently eligible recipients now? This updates today’s task. Keep this page open until complete.')) return;
     el.disabled = true;

@@ -3184,3 +3184,40 @@ test('HTML reseller credit emails require independent opt-in, approval and confi
  assert.equal((await post('mailpreview',offer)).status,400);
  assert.equal(mail.length,1);
 });
+
+test('renewal recipients return at midnight in Bangkok while other promotions stay deduplicated',async()=>{
+ const realNow=Date.now;
+ let now=Date.parse('2026-12-18T16:59:00Z');
+ Date.now=()=>now;
+ try {
+  const sent={},held={};
+  const ledger={status:async()=>({sent,held}),sync:async()=>({})};
+  const x=setup(null,ledger),token=await adminToken(x);
+  const exp=now+3*86400000;
+  const customer={id:'a',email:'a@example.org',expiresAt:exp,remindedFor:exp};
+  const rows=[customer,{...customer,id:'b',expiresAt:exp-500},{...customer,id:'c',email:'c@example.org',isTrial:true},
+   {...customer,id:'d',email:'d@example.org',expiresAt:now-60000},{...customer,id:'e',email:'e@example.org',unsub:true}];
+  await x.store.put('customers',rows);
+  const ids=async kind=>(await x.call('POST','/api/admin/ownerplan/campaigns',{kind,preview:true},token)).json.ids;
+  const legacy=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('renew|a@example.org|'+exp));
+  const key=Buffer.from(legacy).toString('hex');
+  sent[key]=now;
+  assert.deepEqual(await ids('renew'),[]);
+  sent[key]=now-86400000;
+  for(const kind of ['renew','trial','expired']){
+    const list=await ids(kind);
+    assert.equal(list.length,1);
+    sent[list[0]]=now;
+    assert.deepEqual(await ids(kind),[]);
+  }
+  now+=120000;
+  const next=await ids('renew');
+  assert.equal(next.length,1);
+  assert.match(next[0],/:2026-12-19$/);
+  assert.deepEqual(await ids('trial'),[]);
+  assert.deepEqual(await ids('expired'),[]);
+  held[next[0]]=true;
+  now+=86400000;
+  assert.deepEqual(await ids('renew'),[]);
+ } finally { Date.now=realNow; }
+});

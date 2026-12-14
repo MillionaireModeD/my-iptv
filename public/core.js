@@ -2499,18 +2499,29 @@ export function createBackend({ directory, researchNow, translateOffer, producti
         breakdown[kind].excluded++;
         continue;
       }
-      if (kind === 'renew' && (c.remindedFor === c.expiresAt ||
-        (c.rm?.for === c.expiresAt && (c.rm.d7 || c.rm.d0)))) {
-        breakdown.renew.sent++;
-        continue;
-      }
       const key = kind + ':' + to;
       if (!unique.has(key) || c.expiresAt > unique.get(key).c.expiresAt) unique.set(key, {kind, to, c});
     }
     let held = 0;
+    const renewalDay = opLocal('Asia/Bangkok',now).date;
+    const todayInBangkok = stamp => Number.isFinite(+stamp) && +stamp>0 && opLocal('Asia/Bangkok',+stamp).date===renewalDay;
+    const heldAddresses = new Set(Object.keys(history.held).map(key=>key.split(':')[0]));
     for (const item of unique.values()) {
       const {kind, to, c} = item;
       item.id = await sha256([kind,to,kind === 'renew' ? c.expiresAt : kind === 'trial' ? 'half' : 'ny2027'].join('|'));
+      if (kind === 'renew') {
+        // Preserve pre-upgrade sends and unresolved claims. The new key covers all
+        // subscriptions for the same address during a single Bangkok calendar day.
+        const address = await sha256('renew|'+to);
+        if (history.held[item.id] || heldAddresses.has(address)) {
+          held++; breakdown.renew.held++; continue;
+        }
+        if (todayInBangkok(history.sent[item.id]) ||
+            (c.rm?.for===c.expiresAt && [c.rm.d7,c.rm.d0].some(todayInBangkok))) {
+          breakdown.renew.sent++; continue;
+        }
+        item.id = address+':'+renewalDay;
+      }
       if (history.sent[item.id]) breakdown[kind].sent++;
       else {
         if (history.held[item.id]) { held++; breakdown[kind].held++; }
