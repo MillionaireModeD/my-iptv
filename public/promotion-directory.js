@@ -361,7 +361,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
     const proceed = (label) => btn('continueoffer',label,contact.id,true);
     const ready = !reviewing && consent && !sent && eligible(t,contact,d.today);
     const next = sent ? '<strong>✓ Sent · Choose another offer</strong>'
-      : reviewing ? area('Evidence that this business resells wholesale credits','proof','',2)+proceed('Verify & continue')
+      : reviewing ? area('Evidence of this business’s IPTV services or products','proof','',2)+proceed('Verify & continue')
       : !consent ? (can('edit') ? area('When and how they agreed to '+channel+' promotions','proof','',2)+proceed('Confirm '+channel+' opt-in & continue') : 'Ask an editor to record consent.')
       : ready ? btn(email?'mailpreview':'preview','Review before sending',contact.id,true)
       : d.owner && !t.enabled ? proceed('Review offer for approval')
@@ -398,7 +398,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
     if (!d.owner) return '';
     const results = (d.reviews || []).filter(match);
     return card('Search results · '+results.length+' awaiting verification',
-      '<p>Confirm wholesale reseller activity before adding a contact. Record permission separately for each channel.</p>' +
+      '<p>Confirm the IPTV business connection before adding a contact. Record permission separately for each channel.</p>' +
       (grid(results.map(c=>card(c.name,
         '<div style="overflow-wrap:anywhere">'+esc(c.country)+'<br>WhatsApp · '+esc(c.whatsapp||'Unavailable')+
         '<br>Email · '+esc(c.email||'Unavailable')+'<p><a target="_blank" rel="noopener noreferrer" href="'+esc(c.source)+'">Check source</a></p>'+esc(c.notes)+'</div>'+
@@ -410,7 +410,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
     const r = d.runs[0];
     return card(
       'Daily research · 09:00 Bangkok',
-      `<p>Public network research via PeeringDB or configured OpenAI web search · up to 20 public businesses per day · ${d.research ? 'Scheduled' : 'Paused'}</p><p>${r ? esc(r.day + ' · ' + (r.source || 'Research') + ' · ' + (r.checked == null ? '' : r.checked + ' sites checked · ') + r.status + ' · ' + (r.staged ?? r.added ?? 0) + (r.staged == null ? ' imported' : ' new results')) : 'No run recorded yet.'}</p>` +
+      `<p>Public network research via PeeringDB or configured OpenAI web search · up to 40 new public IPTV business contacts per day · providers, installers, suppliers, software companies, resellers and related services · ${d.research ? 'Scheduled' : 'Paused'}</p><p>${r ? esc(r.day + ' · ' + (r.source || 'Research') + ' · ' + (r.checked == null ? '' : r.checked + ' sites checked · ') + r.status + ' · ' + (r.staged ?? r.added ?? 0) + (r.staged == null ? ' imported' : ' new results')) : 'No run recorded yet.'}</p>` +
         (d.owner
           ? row(btn('research', 'Run today’s search') + btn('schedule', d.research ? 'Pause' : 'Enable'))
           : '') +
@@ -424,7 +424,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
   }
   function draw() {
     root.innerHTML =
-      `<div class="card"><div class="small muted">RESELLER · v153 · ${d.today} · Asia/Bangkok</div>
+      `<div class="card"><div class="small muted">RESELLER · v157 · ${d.today} · Asia/Bangkok</div>
    <h2>${sections[tab]}</h2>${row(sections.map((s, i) => ((i === 9 && !can('stats')) || (i === 7 && !can('prepare')) ? '' : btn('tab', s, i, i === tab))).join(''))}
    ${row((can('add') ? btn('add', 'Add contact', '', true) + btn('import', 'Manual import') : '') + (can('export') ? btn('export', 'Export CSV') : '') + btn('refresh', 'Refresh'))}</div>` +
       (tab === 0
@@ -829,7 +829,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
         case 'schedule':
           return await save('schedule', { enabled: !d.research });
         case 'verify': {
-          const proof=prompt('What confirms this business resells wholesale IPTV credits? Record your evidence. This does not grant marketing consent.');
+          const proof=prompt('What IPTV service or product does this business offer? Record your evidence. This does not grant marketing consent.');
           if(proof) await save(a,{id:k,proof});
           return;
         }

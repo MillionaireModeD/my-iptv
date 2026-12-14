@@ -34,7 +34,7 @@ test('scheduled public discovery is once per day, limited and suppression surviv
  const saved=new Map(),env={DB:{get:key=>saved.get(key),put:(key,value)=>saved.set(key,value)},PROMOTIONS:{getByName:()=>dir}};
  const backend={getSettings:async()=>({ai:{apiKey:'sk-00000000000000000000000'}})};
  const event={cron:'0 2 * * *',scheduledTime:Date.parse('2026-12-13T02:00Z')};
- const candidates=Array.from({length:24},(_,i)=>({name:'Example Company',country:'Canada',phone:'+120255501'+String(i).padStart(2,'0'),source:'https://example.org/'+i}));
+ const candidates=Array.from({length:46},(_,i)=>({name:'Example Company',country:'Canada',phone:'+120255501'+String(i).padStart(2,'0'),source:'https://example.org/'+i}));
  const previous=globalThis.fetch;
  let requests=0;
  try{
@@ -44,29 +44,29 @@ test('scheduled public discovery is once per day, limited and suppression surviv
     return Response.json({output:[{action:{sources:candidates.map(c=>({url:c.source}))},content:[{text:JSON.stringify(candidates)}]}]});
    }
    assert.equal(init.headers,undefined);
-   return new Response('Example Company licensed IPTV wholesale reseller Canada '+candidates.find(x=>x.source===url).phone,{headers:{'content-type':'text/html'}});
+   return new Response('Example Company IPTV equipment installer Canada '+candidates.find(x=>x.source===url).phone,{headers:{'content-type':'text/html'}});
   };
   await scheduledResearch({...event,cron:'*/5 * * * *',scheduledTime:event.scheduledTime-300000},env,backend);
   assert.equal(requests,0);
   await Promise.all([scheduledResearch(event,env,backend),scheduledResearch(event,env,backend)]);
   assert.equal(requests,1);
-  assert.equal(JSON.parse(saved.get('pr:last-directory-run')).staged,20);
+  assert.equal(JSON.parse(saved.get('pr:last-directory-run')).staged,40);
   const auth={actor:'Owner',owner:true,rights:[]};
   assert.equal(dir.snapshot().leads.length,0);
-  assert.equal(dir.snapshot().reviews.length,20);
+  assert.equal(dir.snapshot().reviews.length,40);
   for(const x of dir.snapshot().reviews){
     const r=await dir.execute(auth,{action:'verify',id:x.id,proof:'confirmed wholesale test contract',revision:dir.snapshot().revision});
     assert.ok(!r.error);
   }
   const snapshot=dir.snapshot();
-  assert.equal(snapshot.leads.length,20);
+  assert.equal(snapshot.leads.length,40);
   assert.ok(snapshot.leads.every(x=>x.status==='Pending'&&x.consent==='Unknown'));
   const cmd={revision:snapshot.revision,id:snapshot.leads[0].id,action:'optout'};
   assert.ok(!(await dir.execute(auth,cmd)).error);
   assert.match((await dir.execute(auth,cmd)).error,/Refresh/);
   dir.restore(snapshot);
   assert.equal(dir.snapshot().leads.filter(x=>x.status==='Removed').length,1);
-  assert.equal(dir.snapshot().leads.length,20);
+  assert.equal(dir.snapshot().leads.length,40);
  }finally{globalThis.fetch=previous;db.close()}
 });
 

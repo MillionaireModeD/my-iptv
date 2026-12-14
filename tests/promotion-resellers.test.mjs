@@ -233,3 +233,14 @@ test('operator page can supply an optional advertised email but not a guessed ad
   assert.equal((await get('')).email, '');
   assert.equal((await get('sales@example.org info@example.org')).email, '');
 });
+
+test('IPTV-related businesses with advertised phone links qualify, unrelated sites do not',async()=>{
+ const {verifyBusiness}=await import('../worker/research.js');
+ const check=text=>verifyBusiness(business,new Set([business.source]),async()=>new Response(
+   'Example Company '+text+' <a href="https://wa.me/12025550101">Contact</a>',{headers:{'content-type':'text/html'}}));
+ const row=await check('Hotel IPTV software integration');
+ assert.equal(row.whatsapp,business.phone);
+ assert.equal(row.country,'');
+ assert.equal(await check('Hotel management software'),undefined);
+ assert.equal(await check('Unauthorized IPTV subscriptions'),undefined);
+});

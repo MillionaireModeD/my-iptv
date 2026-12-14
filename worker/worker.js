@@ -327,15 +327,16 @@ export class PromotionDirectory extends DurableObject {
   }
   begin(day,scheduled=false){
     const d=this.read();
-    if(!d.research||d.runs.some(r=>r.day===day&&((scheduled&&r.version===3)||r.status==='Completed'||(r.status==='Running'&&Date.now()-r.at<300000))))return false;
-    d.runs.unshift({day,version:3,at:Date.now(),status:'Running',added:0});
+    if(!d.research||d.runs.some(r=>r.day===day&&((r.version===4&&(scheduled||r.status==='Completed'))||(r.status==='Running'&&Date.now()-r.at<300000))))return false;
+    d.runs.unshift({day,version:4,at:Date.now(),status:'Running',added:0});
     d.runs=d.runs.slice(0,90);this.save(d);return true;
   }
   complete(day,rows,error,details){
     const d=this.read(),run=d.runs.find(r=>r.day===day);
     if(!run||run.status!=='Running')return;
     if(!d.research)error='Paused';
-    if(!error&&rows.length&&d.research)run.staged=stageReviews(d,rows);
+    const prior=d.runs.filter(x=>x!==run && x.day===day).reduce((n,x)=>n+(x.staged||x.added||0),0);
+    if(!error&&d.research)run.staged=stageReviews(d,rows,Math.max(0,40-prior));
     Object.assign(run,details);run.status=error||'Completed';run.verified=rows.length;d.revision++;this.save(d);
     return run;
   }
@@ -346,18 +347,7 @@ export async function scheduledResearch(event,env,backend){
   const hour=(new Date(at).getUTCHours()+7)%24;
   if(event.cron!=='0 2 * * *'){
     const last=await env.DB.get('pr:last-directory-run','json');
-    const retry=last?.version===2&&last.status==='PeeringDB sites unavailable';
-    if(!retry&&(hour<9||last))return;
-    // A repair check outside the daily window validates sources without inserting contacts.
-    if(retry&&hour<9){
-      let details;
-      try{
-        const {rows,...counts}=await directoryDiscovery(env.AI,bangkok(at));
-        details={...counts,verified:rows.length,status:'Sources checked'};
-      } catch(e){details={status:e.message}}
-      await env.DB.put('pr:last-directory-run',JSON.stringify({day:bangkok(at),at,version:3,diagnostic:true,...details}));
-      return;
-    }
+    if(hour<9 || (last?.day===bangkok(at) && last.version===4))return;
   }
   await research(env.PROMOTIONS.getByName('owner'),backend.getSettings,env.DB,true,env.AI);
 }
@@ -379,6 +369,6 @@ async function research(directory,settings,kv,scheduled=false,binding){
   }catch(e){error=/^PeeringDB/.test(e.message)?e.message:'Research unavailable or invalid response'}
   const run=await directory.complete(day,rows,error,details);
   if(run)await kv.put('pr:last-directory-run',JSON.stringify({...run,scheduled}));
-  console.log('Promotion Resellers',run?.status,run?.added);
+  console.log('Promotion Resellers',run?.status,run?.staged);
   return {run};
 }

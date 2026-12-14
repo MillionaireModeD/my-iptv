@@ -91,10 +91,11 @@ export function visibleReviews(d) {
     try { unique(d,x); return true } catch { return false }
   });
 }
-export function stageReviews(d, rows) {
+export function stageReviews(d, rows, limit=40) {
   d.reviews = visibleReviews(d);
   let added = 0;
-  for (const row of rows.slice(0,20)) {
+  for (const row of rows) {
+    if (added >= Math.min(40,limit)) break;
     try {
       const x = contact(row);
       unique(d,x);
@@ -209,8 +210,8 @@ export function operate(d, user, b) {
       check(x, 'Result unavailable');
       if (action === 'verify') {
         const proof = clean(b.proof,500);
-        check(proof.length >= 8, 'Record wholesale verification evidence');
-        result.added = addContacts(d,[{...x,notes:x.notes.slice(0,2400)+'\nWholesale verification: '+proof}],actor);
+        check(proof.length >= 8, 'Record evidence of IPTV business activity');
+        result.added = addContacts(d,[{...x,notes:x.notes.slice(0,2400)+'\nIPTV business verification: '+proof}],actor);
         result.lead = d.leads.at(-1).id;
       } else {
         d.leads.push(x);
