@@ -2484,17 +2484,26 @@ export function createBackend({ directory, researchNow, translateOffer, producti
   async function campaignList(day) {
     const [list, bad, history] = await Promise.all([getCustomers(), getBad(), ledger.status(day)]);
     const queues = {renew: [], trial: [], expired: []};
+    const breakdown = Object.fromEntries(Object.keys(queues).map(k=>[k,{sent:0,held:0,excluded:0}]));
     const addresses = c => [cleanEmail(c.email), cleanEmail(c.email2)].filter(Boolean);
     const blocked = new Set(list.filter(c => c.unsub || c.emailBad).flatMap(addresses));
     const unique = new Map(), now = Date.now();
     for (const c of list) {
       const [to] = addresses(c);
-      if (!to || blocked.has(to) || bad[to] || c.status === 'disabled' || c.rsOrder || !c.id) continue;
+      if (c.rsOrder || !c.id) continue;
       const left = Number(c.expiresAt) - now;
       const kind = c.isTrial ? 'trial' : c.noExpiry || !(c.expiresAt > 0) ? null :
         left <= 0 ? 'expired' : left <= 7 * DAYMS ? 'renew' : null;
-      if (!kind || (kind === 'renew' && (c.remindedFor === c.expiresAt ||
-        (c.rm?.for === c.expiresAt && (c.rm.d7 || c.rm.d0))))) continue;
+      if (!kind) continue;
+      if (!to || blocked.has(to) || bad[to] || c.status === 'disabled') {
+        breakdown[kind].excluded++;
+        continue;
+      }
+      if (kind === 'renew' && (c.remindedFor === c.expiresAt ||
+        (c.rm?.for === c.expiresAt && (c.rm.d7 || c.rm.d0)))) {
+        breakdown.renew.sent++;
+        continue;
+      }
       const key = kind + ':' + to;
       if (!unique.has(key) || c.expiresAt > unique.get(key).c.expiresAt) unique.set(key, {kind, to, c});
     }
@@ -2502,14 +2511,15 @@ export function createBackend({ directory, researchNow, translateOffer, producti
     for (const item of unique.values()) {
       const {kind, to, c} = item;
       item.id = await sha256([kind,to,kind === 'renew' ? c.expiresAt : kind === 'trial' ? 'half' : 'ny2027'].join('|'));
-      if (!history.sent[item.id]) {
-        if (history.held[item.id]) held++;
+      if (history.sent[item.id]) breakdown[kind].sent++;
+      else {
+        if (history.held[item.id]) { held++; breakdown[kind].held++; }
         else queues[kind].push(item);
       }
     }
     const counts = Object.fromEntries(Object.entries(queues).map(([k,v]) => [k,v.length]));
     const pending = held + Object.values(counts).reduce((a,b) => a+b,0);
-    return {queues, counts, held, pending, completed: await ledger.sync(day,pending)};
+    return {queues, counts, breakdown, held, pending, completed: await ledger.sync(day,pending)};
   }
 
   async function campaignMail(s, item, model) {
@@ -5212,7 +5222,7 @@ export function createBackend({ directory, researchNow, translateOffer, producti
           const statMonths = [...new Set([today.slice(0, 7), from.slice(0, 7), to.slice(0, 7), ...(months.includes(query.month) ? [query.month] : [])])];
           const monthStats = {}; for (const m of statMonths) monthStats[m] = statsOf(await dayRows(m + '-01', lastDay(m)));
           const apiDays = {}; for (const r of rows) { const e = (await getApi(r.date.slice(0, 7)))[r.date] || []; if (e.length) apiDays[r.date] = e; }
-          return ok({ campaigns:campaigns && {...campaigns.counts, held:campaigns.held}, today, since: P.since, nowMin: L.min, tz, months, first, last, from, to, rows, notify: P.notify, apiDaily: P.apiDaily,
+          return ok({ campaigns:campaigns && {...campaigns.counts, held:campaigns.held, breakdown:campaigns.breakdown, checkedAt:Date.now()}, today, since: P.since, nowMin: L.min, tz, months, first, last, from, to, rows, notify: P.notify, apiDaily: P.apiDaily,
             blocks: P.blocks.map((b) => ({ id: b.id, v: opVer(b, to) || b.v[b.v.length - 1] })),
             stats: { today: statsOf(todayRows), week: statsOf(weekRows), range: statsOf(rows), months: monthStats, all: statsOf(all) }, api: apiDays,
             holidaysCustom: ({ ...HOLIDAY_REMIND_DEF, ...(s.holidayRemind || {}) }).custom });

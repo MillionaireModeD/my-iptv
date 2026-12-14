@@ -1,4 +1,4 @@
-import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=153';
+import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=154';
 import { loadLogos, logosReady, findLogo } from './logos.js?v=83';
 import { siteHtml, ensureSiteLang } from './site.js?v=124';
 import { ic } from './icons.js?v=102';
@@ -6366,10 +6366,13 @@ let campaignBusy = false;
 function campaignButtons(counts) {
   return `<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:10px;min-width:0;overflow-wrap:anywhere">
     <strong>Daily Email Campaigns</strong>
-    <small>Daily reminder · 09:00 Bangkok</small>
+    <small>Every day · 09:00 Bangkok reminder · including weekends</small>
+    <small>Checked ${counts.checkedAt ? new Date(counts.checkedAt).toLocaleString('en-GB',{timeZone:'Asia/Bangkok',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : 'today'} · Bangkok</small>
+    <button class="btn sm ghost" data-act="daily-refresh">Refresh from Customers</button>
     <small>Live customer list · Sends now and updates today’s task</small>
     ${Object.entries(dailyLabels).map(([kind,label]) => `<button class="btn sm primary" style="white-space:normal;height:auto;min-width:0;overflow-wrap:anywhere;width:100%;padding-inline:4px" data-act="daily-send" data-kind="${kind}" ${!counts[kind] || campaignBusy ? 'disabled' : ''}>${label} (${counts[kind]})</button>
-    <small>${{renew:'Next 7 days · Models 1–4',trial:'50% OFF',expired:'New Year 2027 Gift · 40% OFF'}[kind]}</small>`).join('')}
+    <small>${{renew:'Next 7 days · Models 1–4',trial:'50% OFF',expired:'New Year 2027 Gift · 40% OFF'}[kind]}</small>
+    ${counts.breakdown?.[kind] ? '<small>'+counts[kind]+' ready · '+counts.breakdown[kind].sent+' already sent · '+counts.breakdown[kind].held+' held · '+counts.breakdown[kind].excluded+' excluded</small>' : ''}`).join('')}
     ${counts.held ? '<small>'+counts.held+' in progress or awaiting delivery verification</small>' : ''}
     </div>`;
 }
@@ -6455,6 +6458,7 @@ Object.assign(actions, {
   'op-go': (el) => { const c = OP.cache; if (el.dataset.d === 'today') { OP.date = c.today; OP.month = c.today.slice(0, 7); } else { let d = opAdd(OP.date, Number(el.dataset.d)); if (d < c.first) d = c.first; if (d > c.last) d = c.last; OP.date = d; OP.month = d.slice(0, 7); } renderAdmin(); },
   'op-notify-agents': async () => { try { const r = await api('POST', '/api/admin/ownerplan/notify-agents'); toast(`📣 ${esc(t('planSyncSent', { n: Number(r.sent) || 0 }))}`); } catch (e) { toast(e.message, true); } },
   'daily-send': dailySend,
+  'daily-refresh': async () => { if (!campaignBusy) await opReload(); },
   'op-check': async (el) => { const done = el.checked; try { await api('POST', '/api/admin/ownerplan/check', { date: el.dataset.date, id: el.dataset.id, done }); toast(done ? '✓ Checked off' : 'Unchecked'); opReload(); } catch (e) { el.checked = !done; toast(e.message, true); } },
   'op-add': () => modal('＋ Add an activity', opForm({}, 'add', OP.date)),
   'op-edit': (el) => { const b = opFindBlock(el.dataset.date, el.dataset.id); if (!b) return; modal('✏️ Edit · ' + b.title, opForm(b, 'edit', el.dataset.date)); },
@@ -6509,6 +6513,25 @@ function opAlertMount(node) {
   }
   document.body.appendChild(node);
 }
+async function refreshOpenCampaigns() {
+  if (campaignBusy || document.hidden || state.admin?.tab!=='ownerplan' ||
+      !document.querySelector('[data-act="daily-refresh"]') || document.querySelector('.modal-bg')) return;
+  const before=OP.data;
+  try {
+    const latest=await api('GET','/api/admin/ownerplan');
+    if (campaignBusy || OP.data!==before || state.admin?.tab!=='ownerplan' || document.querySelector('.modal-bg') || !latest.campaigns) return;
+    if (before.today!==latest.today || Object.keys(dailyLabels).some(k=>before.campaigns[k]!==latest.campaigns[k]) ||
+        before.campaigns.held!==latest.campaigns.held) {
+      if(OP.date===before.today) { OP.date=latest.today; OP.month=latest.today.slice(0,7); }
+      await renderAdmin();
+      return;
+    }
+    before.campaigns=latest.campaigns;
+    document.querySelectorAll('[data-act="daily-refresh"]').forEach(el=>{el.parentElement.outerHTML=campaignButtons(latest.campaigns)});
+  } catch { /* Keep the previous check time visible while offline. */ }
+}
+setInterval(refreshOpenCampaigns,60000);
+document.addEventListener('visibilitychange',refreshOpenCampaigns);
 async function opAlertsRefresh() { if (!state.token || !isAdminUI() || state.admin.me?.role !== 'owner') return; try { OPA.data = await api('GET', '/api/admin/ownerplan'); OPA.at = Date.now(); } catch {} opAlertsTick(); }
 function opBanner(b, kind, force = false) {
   const n = OPA.data?.notify || {}; const per = (n.per || {})[b.id] || {}; if (!force && (n.sound === false || per.sound === false)) return;

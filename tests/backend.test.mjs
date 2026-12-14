@@ -3107,8 +3107,18 @@ test('Daily Email Campaigns require confirmation, filter, rotate, deduplicate an
     }
   }
   assert.ok((await plan()).done);
+  const dailyCounts=async()=> (await x.call('GET','/api/admin/ownerplan',{},token)).json.campaigns;
+  const previous=await dailyCounts();
+  assert.equal(previous.breakdown.renew.sent,4);
+  assert.equal(previous.breakdown.renew.excluded,2);
+  assert.equal(previous.breakdown.trial.sent,1);
+  assert.equal(previous.trial,0);
+  list.push({id:'trial-new',email:'new-trial@example.org',isTrial:true});
   list[8].expiresAt=Date.now()+60000;await x.store.put('customers',list);
   assert.ok(!(await plan()).done);
+  const fresh=await dailyCounts();
+  assert.equal(fresh.renew,1);
+  assert.equal(fresh.trial,1);
 });
 
 test('Promotion Resellers uses current staff rights and owner approval, not client privileges',async()=>{
