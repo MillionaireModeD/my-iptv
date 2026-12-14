@@ -108,9 +108,22 @@ const htmlEscape = (value) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
+const resellerLinks = ['https://intproto-tv.com/reseller/', 'https://intproto-tv.store/support', 'https://intproto-tv.store/freetrial'];
+const linkLabels = {
+  en: ['Reseller packages', 'Contact support', 'Request a free trial'],
+  fr: ['Offres revendeurs', 'Contacter le support', 'Demander un essai gratuit'],
+  es: ['Paquetes para distribuidores', 'Contactar con soporte', 'Solicitar una prueba gratuita'],
+  ar: ['باقات الموزعين', 'تواصل مع الدعم', 'اطلب تجربة مجانية'],
+};
+function offerText(t,c,lang) {
+  const body = lang === 'en' ? t.body : t[lang];
+  if (!body) return '';
+  const values = Object.fromEntries(Object.entries(variables(t,c)).filter(([,v])=>v!==undefined && v!=='' && v!==null));
+  return personalizeCreditPromotion({body:body.replace(/(?:🌐\s*)?\[Website\]\s*$/u,'')},values).trim();
+}
 export function creditMail(t, c, lang = 'en', unsubscribe = '') {
   const message = renderOffer(t, c, lang).trim();
-  const lines = message.split('\n');
+  const lines = offerText(t,c,lang).split('\n');
   const subject = (lines.length > 1 && lines[0].length < 140 ? lines.shift() : t.title)
     .replace(/[\r\n]/g, ' ')
     .trim();
@@ -120,12 +133,8 @@ export function creditMail(t, c, lang = 'en', unsubscribe = '') {
 }
 export function creditPromotionHtml(template, values, lang = 'en', unsubscribe = '') {
   const body = personalizeCreditPromotion(template, values);
-  const [cta, opt] = {
-    en: ['Ask about credit packages', 'Unsubscribe from credit offers'],
-    fr: ['Demander les offres de crédits', 'Se désabonner des offres'],
-    ar: ['استفسر عن باقات الرصيد', 'إلغاء الاشتراك في العروض'],
-    es: ['Consultar paquetes de créditos', 'Cancelar la suscripción'],
-  }[lang];
+  const opt = {en:'Unsubscribe from credit offers',fr:'Se désabonner des offres',ar:'إلغاء الاشتراك في العروض',es:'Cancelar la suscripción'}[lang];
+  const buttons = resellerLinks.map((url,i)=>`<a href="${url}" style="display:inline-block;margin:4px 4px 4px 0;background:${i===0?'#087f98':'#102b39'};color:white;padding:12px 16px;border-radius:8px;text-decoration:none">${linkLabels[lang][i]}</a>`).join(' ');
   return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
   <body style="margin:0;background:#edf5f7;font-family:Arial,sans-serif;padding:14px">
   <table role="presentation" width="100%" align="center" cellpadding="0" cellspacing="0" style="max-width:600px;background:white;border-radius:16px;overflow:hidden">
@@ -135,7 +144,7 @@ export function creditPromotionHtml(template, values, lang = 'en', unsubscribe =
   <h1 style="font-size:24px;line-height:1.25;margin:14px 0 0">${htmlEscape(template.subject)}</h1></td></tr>
   <tr><td style="padding:24px;line-height:1.6;color:#172b34;overflow-wrap:anywhere">
   ${htmlEscape(body).replace(/\n/g, '<br>')}
-  <p><a href="https://intproto-tv.store/support" style="display:inline-block;background:#087f98;color:white;padding:12px 20px;border-radius:8px;text-decoration:none">${cta}</a></p>
+  <p>${buttons}</p>
   <p style="font-size:12px;color:#526779">${unsubscribe ? '<a style="color:#076579" href="https://intproto-tv.store/#unsub=pr-' + encodeURIComponent(unsubscribe) + '">' + opt + '</a>' : 'Reply to opt out of future promotions.'}</p>
   </td></tr></table></body></html>`;
 }
@@ -174,15 +183,14 @@ export const variables = (t, c) => ({
   'Bonus Credits': t.bonus,
   'Trial Duration': t.duration,
   'Expiration Date': t.end,
-  Website: 'https://intproto-tv.store',
+  Website: resellerLinks[0],
   'WhatsApp Number': c.whatsapp,
 });
 export function renderOffer(t, c, lang = 'en') {
-  const body = lang === 'en' ? t.body : t[lang];
-  const values = Object.fromEntries(
-    Object.entries(variables(t, c)).filter(([, v]) => v !== undefined && v !== '' && v !== null),
-  );
-  return personalizeCreditPromotion({ body }, values);
+  const text = offerText(t,c,lang);
+  if (!text) return '';
+  const links = resellerLinks.map((url,i)=>text.includes(url)?'':linkLabels[lang][i]+' · '+url).filter(Boolean);
+  return [text,links.join('\n')].join('\n\n').trim();
 }
 export function eligible(t, c, day = bangkok()) {
   return (

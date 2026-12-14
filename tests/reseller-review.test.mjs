@@ -28,15 +28,15 @@ test('panel offers are one-time drafts with matching WhatsApp and email terms',(
  const d=initialPromotions(), count=d.templates.length;
  installPanelOffers(d,[{credits:20,price:499.99}],'USD');
  const [quote,t]=d.templates;
- assert.equal(t.price,449.99);
+ assert.equal(t.price,399.99);
  assert.equal(t.enabled,false);
  assert.equal(quote.approved,false);
  const c={name:'A&B'};
  const mail=creditMail(t,c,'en','token');
  assert.equal(mail.message,renderOffer(t,c));
- assert.match(mail.html,/449.99/);
+ assert.match(mail.html,/399.99/);
  assert.match(mail.html,/A&amp;B/);
- assert.match(mail.subject,/10% on 20/);
+ assert.match(mail.subject,/20% on 20/);
  assert.doesNotMatch(mail.message,/\[/);
  d.templates.shift();
  installPanelOffers(d,[],'USD');
@@ -44,4 +44,22 @@ test('panel offers are one-time drafts with matching WhatsApp and email terms',(
  const empty=initialPromotions();
  installPanelOffers(empty,[],'USD');
  assert.throws(()=>operate(empty,{owner:true},{action:'activate',template:empty.templates[1].id,revision:empty.revision,confirm:true}),/Fill all/);
+});
+
+test('reseller links appear on every channel and package migration requires reapproval',()=>{
+ const d=initialPromotions();
+ installPanelOffers(d,[{credits:20,price:100}],'USD');
+ const t=d.templates[1];
+ Object.assign(t,{title:'Credit package & subscription panel · 10% off',discount:10,price:90,approved:true,enabled:true});
+ installPanelOffers(d,[],'USD');
+ assert.equal(t.price,80);
+ assert.equal(t.approved,false);
+ assert.equal(t.enabled,false);
+ for(const template of [...d.templates,{title:'custom',body:'Custom offer'}]){
+  const mail=creditMail(template,{name:'Shop'});
+  for(const url of ['https://intproto-tv.com/reseller/','https://intproto-tv.store/support','https://intproto-tv.store/freetrial']){
+   assert.ok(mail.html.includes('href="'+url+'"'));
+   assert.equal(mail.message.split(url).length,2);
+  }
+ }
 });

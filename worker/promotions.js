@@ -494,7 +494,19 @@ export function unsubscribeCredit(d, token) {
 
 // Install once per directory. Deleted or edited drafts stay that way.
 export function installPanelOffers(d, packages, currency) {
-  if (d.panelOffersV1) return;
+  if (d.panelOffersV1) {
+    // Only upgrade the original package offer. Leave user-authored terms intact.
+    for (const t of d.templates) {
+      if(t.title!=='Credit package & subscription panel · 10% off' || t.discount!==10 ||
+        !t.body.startsWith('Save [Discount]% on [Credit Quantity] reseller credits') ||
+        [t.fr,t.es,t.ar].some(text=>/10\s*%/.test(text||''))) continue;
+      Object.assign(t,{title:'Credit package & subscription panel · 20% off',discount:20,
+        price:t.original>0 ? Math.round(t.original*80+1e-7)/100 : '',
+        approved:false,enabled:false,approvedAt:null,approvedBy:null,edition:id()});
+      d.revision++;
+    }
+    return;
+  }
   const drafts = [offer({
     title: 'Wholesale quote & subscription management',
     body: `Wholesale credits for your next renewals
@@ -514,9 +526,9 @@ Reply with your monthly credit volume and panel name. We’ll send you a package
       +p.price >= 1 && +p.price <= 1e9 && Math.abs(p.price*100-Math.round(p.price*100)) < 1e-5);
   const pack = options.find(p => +p.credits === 20) || options[0];
   drafts.push(offer({
-    title: 'Credit package & subscription panel · 10% off',
-    quantity: pack?.credits, original: pack?.price, discount: 10,
-    price: pack ? Math.round(pack.price * 90 + 1e-7) / 100 : '',
+    title: 'Credit package & subscription panel · 20% off',
+    quantity: pack?.credits, original: pack?.price, discount: 20,
+    price: pack ? Math.round(pack.price * 80 + 1e-7) / 100 : '',
     body: `Save [Discount]% on [Credit Quantity] reseller credits
 
 Hello [Reseller Name],
