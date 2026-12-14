@@ -20,7 +20,7 @@ function publicHost(host) {
   return true;
 }
 
-// HTML must never be pinned at the Cloudflare edge; versioned assets (?v=N) live forever.
+// Revalidate scripts even when a release reuses a versioned URL.
 function serveAsset(request, response) {
   const type = response.headers.get('content-type') || '';
   const u = new URL(request.url);
@@ -29,6 +29,9 @@ function serveAsset(request, response) {
     h.set('cache-control', 'no-store');
     h.delete('expires');
     h.delete('last-modified');
+  } else if (u.pathname.endsWith('.js')) {
+    h.set('cache-control', 'no-cache, must-revalidate');
+    h.delete('expires');
   } else if (u.searchParams.get('v')) {
     h.set('cache-control', 'public, max-age=31536000, immutable');
   }

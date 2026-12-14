@@ -6,7 +6,7 @@ import {
   renderOffer,
   resellerStatuses,
   variables,
-} from './promotion-resellers.js?v=151';
+} from './promotion-resellers.js?v=152';
 
 const sections = [
   'Overview',
@@ -424,7 +424,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
   }
   function draw() {
     root.innerHTML =
-      `<div class="card"><div class="small muted">RESELLER · ${d.today} · Asia/Bangkok</div>
+      `<div class="card"><div class="small muted">RESELLER · v152 · ${d.today} · Asia/Bangkok</div>
    <h2>${sections[tab]}</h2>${row(sections.map((s, i) => ((i === 9 && !can('stats')) || (i === 7 && !can('prepare')) ? '' : btn('tab', s, i, i === tab))).join(''))}
    ${row((can('add') ? btn('add', 'Add contact', '', true) + btn('import', 'Manual import') : '') + (can('export') ? btn('export', 'Export CSV') : '') + btn('refresh', 'Refresh'))}</div>` +
       (tab === 0

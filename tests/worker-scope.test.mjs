@@ -69,3 +69,13 @@ test('scheduled public discovery is once per day, limited and suppression surviv
   assert.equal(dir.snapshot().leads.length,20);
  }finally{globalThis.fetch=previous;db.close()}
 });
+
+test('admin entry and reseller modules revalidate after updates',async()=>{
+ const {default:w}=await workerModule();
+ const env={DB:{},CAMPAIGNS:{getByName(){}},PROMOTIONS:{getByName(){}},
+   ASSETS:{fetch:async req=>new Response('',{headers:{'content-type':new URL(req.url).pathname.endsWith('.html')?'text/html':'application/javascript','cache-control':'immutable'}})}};
+ for(const path of ['intprototv?tab=promotion-resellers','app.js?v=152','promotion-directory.js?v=152','promotion-resellers.js?v=152','sw.js']){
+   const r=await w.fetch(new Request('https://example.org/'+path),env);
+   assert.equal(r.headers.get('cache-control'),path.startsWith('intprototv')?'no-store':'no-cache, must-revalidate');
+ }
+});
