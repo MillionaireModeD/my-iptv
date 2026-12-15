@@ -109,6 +109,17 @@ export default {
     // Public landing pages served by the single-page app (clean URLs, no .html)
     if (url.pathname === '/offers' || url.pathname === '/app' || url.pathname === '/freetrial' || url.pathname === '/resellers' || url.pathname === '/profile' || /^\/support\/?$/i.test(url.pathname) || /^\/rsl\/?$/i.test(url.pathname) || /^\/intprototv$/i.test(url.pathname)) {
       const r = await env.ASSETS.fetch(new Request(url.origin + '/index.html', { method: 'GET', headers: request.headers }));
+      if(url.pathname==='/offers' && r.ok){
+        const title='IPTV subscription offers and free trials | INTPROTO-TV';
+        const description='Request IPTV pricing, device guidance or a free trial. Choose email or WhatsApp to receive subscription offers.';
+        const page=(await r.text()).replace('<title>INTPROTO-TV</title>',`<title>${title}</title>
+          <link rel="canonical" href="https://intproto-tv.store/offers">
+          <meta property="og:title" content="${title}">
+          <meta property="og:description" content="${description}">
+          <meta property="og:image" content="https://intproto-tv.store/logo.png">
+          <meta property="og:url" content="https://intproto-tv.store/offers">`).replace(/<meta name="description"[^>]*>/,`<meta name="description" content="${description}">`);
+        return serveAsset(request,new Response(page,{headers:{'content-type':'text/html; charset=utf-8'}}));
+      }
       return serveAsset(request, r);
     }
 

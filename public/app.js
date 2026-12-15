@@ -1,4 +1,4 @@
-import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=160';
+import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=161';
 import { loadLogos, logosReady, findLogo } from './logos.js?v=83';
 import { siteHtml, ensureSiteLang } from './site.js?v=159';
 import { ic } from './icons.js?v=102';
@@ -352,6 +352,8 @@ function renderOffers() {
       <p>Choose how you’d like to hear about available plans and discounts. No purchase or trial required.</p>
       <form data-form="offers" style="display:grid;gap:12px">
         ${field('Your name','name','',{attrs:'required maxlength="80" autocomplete="name"'})}
+        ${field('Country or region (optional)','country','',{attrs:'maxlength="80" autocomplete="country-name"'})}
+        ${field('What interests you?','interest','Plans and pricing',{type:'select',options:['Plans and pricing','Free trial','Device compatibility','Multiple devices'].map(x=>[x,x])})}
         ${phoneField('Phone with country code','phone')}
         <small>We use your number to match your contact record. Select WhatsApp below to receive messages on this number.</small>
         ${toggle('Send me offers on WhatsApp','whatsappOffers',false)}
@@ -765,8 +767,8 @@ async function renderAdmin() {
     else if (t === 'stock') body.innerHTML = await adminStock(s);
     else if (t === 'sales') body.innerHTML = await adminSalesPage();
     else if (t === 'promotion-resellers' || t === 'customer-promotions') {
-      const {openDirectory}=await import('./promotion-directory.js?v=160');
-      await openDirectory(body,{customer:t==='customer-promotions',api,modal,closeModal,toast,field,esc,download});
+      const {openDirectory}=await import('./promotion-directory.js?v=161');
+      await openDirectory(body,{organic:state.admin.organic,customer:t==='customer-promotions',api,modal,closeModal,toast,field,esc,download});
     }
     else if (t === 'resellers') body.innerHTML = await adminResellerPage();
     else if (t === 'trial') body.innerHTML = (await adminPool()) + adminTrial(s);
@@ -851,7 +853,7 @@ function renderNotifGate() {
 // A link from a notification: ?tab=support&open=<ticket> in the panel, ?go=<section> for customers and resellers
 function takeDeepLink() {
   const q = new URLSearchParams(location.search); const tab = q.get('tab'), open = q.get('open'), go = q.get('go'); if (!tab && !go && !open) return;
-  if (isAdminUI() && tab && state.admin) { state.admin.tab = tab; if (open) state.admin.openAfter = { tab, id: open }; }
+  if (isAdminUI() && tab && state.admin) { state.admin.tab = tab; state.admin.organic = tab === 'customer-promotions' && q.get('view') === 'organic'; if (open) state.admin.openAfter = { tab, id: open }; }
   if (!isAdminUI() && state.user && tab) state.user.tab = tab;
   if (state.role === 'reseller' && tab && typeof RSL !== 'undefined') RSL.tab = tab;
   if (go) state.goAfter = go;

@@ -568,11 +568,12 @@ Reply STOP to opt out of offers.`
 export function captureInterest(d,input) {
   if(input.emailOffers!==true && input.whatsappOffers!==true) return false;
   const actor=input.platform?'Offer signup · '+input.platform:'Free trial form';
-  const added=addContacts(d,[{name:input.name,phone:input.phone,email:input.email,
+  const added=addContacts(d,[{name:input.name,phone:input.phone,email:input.email,country:input.country,
     whatsapp:input.whatsappOffers===true?'+'+input.whatsapp.replace(/[^0-9]/g,''):'',source:input.platform?'https://intproto-tv.store/offers?src='+input.platform:'https://intproto-tv.store/freetrial',
     notes:'Requested IPTV subscription offers · '+actor}],actor,true);
   if(!added) return false;
   const c=d.leads.at(-1);
+  if(input.platform)Object.assign(c,{platform:input.platform,interest:input.interest});
   for(const [enabled,action,channel] of [[input.emailOffers,'emailconsent','Email'],[input.whatsappOffers,'consent','WhatsApp']]){
     if(enabled===true) operate(d,{owner:true,actor},{action,id:c.id,revision:d.revision,
       confirm:true,proof:channel+' subscription offers selected · '+actor});

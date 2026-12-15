@@ -118,13 +118,13 @@ export function inquiryFields(text) {
   if(emails.size>1 || phones.size>1) throw Error('Use a single customer inquiry with one international number and at most one email.');
   return {phone:[...phones][0]||'',email:[...emails][0]||''};
 }
-export async function openDirectory(root, { customer=false, api, modal, closeModal, toast, field, esc, download }) {
+export async function openDirectory(root, { customer=false, organic=false, api, modal, closeModal, toast, field, esc, download }) {
   const url = customer ? '/api/admin/customer-promotions' : '/api/admin/promotion-resellers';
   const tabs=customer ? sections.map(s=>s.replaceAll('Resellers','Customers').replace('Credit Promotion','Subscription Offer')) : sections;
-  if(customer) tabs[10]='Potential customers';
+  if(customer) {tabs[10]='Existing customers';tabs[11]='Organic leads';}
   let page=0;
   let d,
-    tab = 0,
+    tab = customer && organic?11:0,
     filter = {},
     period = 'All time';
   const can = (k) => d.owner || d.rights.includes(k);
@@ -246,6 +246,7 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
       .filter(
         (c) =>
           (status ? c.status === status : c.status !== 'Removed') &&
+          (tab !== 11 || d.organicIds?.includes(c.id)) &&
           (tab !== 1 || bangkok(Date.parse(c.createdAt)) === d.today) &&
           match(c),
       )
@@ -260,6 +261,7 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
             return card(
               c.name,
               `<span class="pill">${esc(c.status)}</span> · WhatsApp ${esc(c.consent)}<p class="small muted">${esc(c.id)}<br>Added ${fmt(c.createdAt)} · ${esc(c.country)} · ${esc(c.panel)}</p>
+   ${customer && c.actor?.startsWith('Offer signup · ') ? '<p>'+esc(c.actor)+' · '+esc(c.interest||'Subscription offers')+'</p>' : ''}
    <b>${esc(c.phone)}</b><br>WhatsApp ${esc(c.whatsapp || '—')}<br>${c.email ? 'Email · ' + esc(c.email) + ' · ' + (c.emailOut ? 'Opted out' : c.emailAt ? 'Opted in' : 'Consent needed') : ''}
    <p><a href="${esc(c.source)}" target="_blank" rel="noopener noreferrer">Source</a> · ${esc(c.website)}</p>
    <p>${esc(c.notes)}<br>${esc(c.response || '')}</p>${c.responses?.length ? '<details><summary>Response history</summary>' + c.responses.map((r) => '<p>' + fmt(r.at) + ' · ' + esc(r.actor) + ' · ' + esc(r.status) + '<br>' + esc(r.response) + '</p>').join('') + '</details>' : ''}<div class="small">Last contact ${fmt(c.last)}<br>Follow-up ${esc(c.follow || '—')}</div>` +
@@ -424,7 +426,7 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
     const rows=(d.prospects||[]).filter(prospectMatch);
     const count=Math.max(1,Math.ceil(rows.length/24));
     page=Math.max(0,Math.min(page,count-1));
-    return card('Potential customers · '+rows.length,
+    return card('Existing customers · '+rows.length,
       '<p>From Customers and pending trial requests. Already listed, duplicate and suppressed contacts are excluded. Review only. Marketing consent is not recorded.</p>'+
       '<form data-filter>'+field('Search name, email, phone or country','query',filter.query||'')+
       select('Account type','group',filter.group||'',[['','All types'],...['Trial inquiry','Trial','Expired','Active','Other'].map(k=>[k,k])])+
@@ -437,9 +439,17 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
         (x.expires?'<br>Expiry · '+esc(fmt(Date.parse(x.expires))):'')+
         row(btn('reviewcontact','Review contact',d.prospects.indexOf(x))))).join('')||empty));
   }
+  function organicSummary(){
+    const leads=d.leads.filter(c=>d.organicIds?.includes(c.id));
+    const today=leads.filter(c=>bangkok(Date.parse(c.createdAt))===d.today).length;
+    return card('Organic leads · '+leads.length,
+      '<strong>'+today+' new today · daily goal 40</strong><p>Public offer signups only. Existing customer and trial matches are excluded. Source labels identify shared links, not verified traffic origin.</p>'+
+      row((tab===11?'':btn('tab','View organic leads',11,true))+btn('shareoffers','Share signup page')+btn('copyoffers','Copy link','share'))+
+      (leads.length?'':'<p>No new opt-ins yet. Share your signup page to start collecting requests.</p>'));
+  }
   function research() {
-    if(customer) return card('Potential customers · '+(d.prospects||[]).length,
-      '<p>Customer and trial records without recorded promotion consent.</p>'+btn('tab','View potential customers',10,true))+
+    if(customer) return organicSummary()+card('Existing customers · '+(d.prospects||[]).length,
+      '<p>Customer and trial records without recorded promotion consent.</p>'+btn('tab','View existing customers',10,true))+
       card('Collect customer requests',
       '<p>Share an offer link or use the <a href="/freetrial" target="_blank" rel="noopener">free trial form</a>. Refresh to see new opt-ins. The link identifies the source, not the visitor’s identity.</p>'+
       row(['facebook','instagram','google','tiktok','whatsapp','telegram'].map(p=>btn('copyoffers','Copy '+p+' link',p)).join(''))+
@@ -462,10 +472,10 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
   }
   function draw() {
     root.innerHTML =
-      `<div class="card"><div class="small muted">${customer?"CUSTOMER PROMOTIONS":"RESELLER"} · v160 · ${d.today} · Asia/Bangkok</div>
+      `<div class="card"><div class="small muted">${customer?"CUSTOMER PROMOTIONS":"RESELLER"} · v161 · ${d.today} · Asia/Bangkok</div>
    <h2>${tabs[tab]}</h2>${row(tabs.map((s, i) => ((i === 9 && !can('stats')) || (i === 7 && !can('prepare')) ? '' : btn('tab', s, i, i === tab))).join(''))}
    ${row((can('add') ? btn('add', 'Add contact', '', true) + btn('import', 'Manual import')+(customer?btn('inquiry','Extract from inquiry'):'') : '') + (can('export') && (!customer || tab!==10) ? btn('export', 'Export CSV') : '') + btn('refresh', 'Refresh'))}</div>` +
-      (customer && tab===10 ? prospects() : tab === 0
+      (customer && tab===11 ? organicSummary()+entries() : customer && tab===10 ? prospects() : tab === 0
         ? (can('stats') ? report() : '') +
           research() + controls() + readyList() + reviewList() +
           card('All active contacts',entries()) +
@@ -614,7 +624,19 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
           page=0;
           filter = {};
           return draw();
+        case 'shareoffers': {
+          const link='https://intproto-tv.store/offers?src=share';
+          if(navigator.share) {
+            try { await navigator.share({title:'INTPROTO-TV',text:'Request IPTV subscription offers by email or WhatsApp.',url:link});return; }
+            catch(e){if(e.name==='AbortError')return;}
+          }
+          return show('Share signup page',field('Copy this link','link',link));
+        }
         case 'export':
+          if(customer && tab===11){
+            const rows=(await post('organicexport')).rows.filter(match).map(x=>({...x,emailConsent:x.emailAt&&!x.emailOut?'Opted in':'No',platform:x.platform||x.actor}));
+            return download('organic-leads-'+d.today+'.csv',csv(rows,['name','country','interest','platform','phone','whatsapp','email','emailConsent','consent','createdAt']),'text/csv;charset=utf-8');
+          }
           return download(
             (customer?'customer-promotions-':'promotion-resellers-') + d.today + '.csv',
             csv((await post('export')).rows.filter(match)),

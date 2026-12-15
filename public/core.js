@@ -2017,6 +2017,18 @@ export function renderCampaign(s, campaign, person = null, part = 'all') {
 }
 
 // Project only customer-facing fields before passing records to the promotion directory.
+export function organicContacts(leads,existing,bad={}) {
+  const keys=c=>[cleanEmail(c.email),cleanEmail(c.email2),...[c.phone,c.whatsapp].map(v=>String(v||'').replace(/\D/g,''))].filter(Boolean);
+  const seen=new Set(existing.flatMap(keys));
+  return leads.filter(c=>{
+    if(!c.actor?.startsWith('Offer signup · ') || c.status==='Removed' || c.status==='Refused' ||
+      !((c.emailAt && c.email && !bad[c.email] && !c.emailOut) || (c.whatsapp && c.consent==='Opted in')))return false;
+    const ids=keys(c);
+    if(!ids.length||ids.some(k=>seen.has(k)))return false;
+    ids.forEach(k=>seen.add(k));
+    return true;
+  });
+}
 export function customerReviewRows(customers, requests, bad, now=Date.now()) {
   const phone=v=>typeof v==='string' && /^\+?[0-9 ().-]+$/.test(v) &&
     /^\d{7,15}$/.test(v.replace(/\D/g,'')) ? v.trim() : '';
@@ -3445,12 +3457,15 @@ export function createBackend({ directory, customerDirectory, researchNow, trans
         if(emailOffers && (!email || email.length>254 || email!==String(body.email||'').trim().toLowerCase()))
           return err(400,'Enter a valid email address.');
         if(!await captchaVerify(s,body))return err(400,'Check your answer or reload for a new question.');
-        const platform=['facebook','instagram','google','tiktok','whatsapp','telegram','website'].includes(body.platform)?body.platform:'direct';
+        const country=String(body.country||'').trim();
+        if(country.length>80 || /[<>\x00-\x1f]/.test(country))return err(400,'Check your country or region.');
+        const interest=['Plans and pricing','Free trial','Device compatibility','Multiple devices'].includes(body.interest)?body.interest:'Subscription offers';
+        const platform=['share','facebook','instagram','google','tiktok','whatsapp','telegram','website'].includes(body.platform)?body.platform:'direct';
         const rateKey=await hmac(s.security.proxySecret,'offers:'+String(body.ip||'unknown'));
         const blocked=(await getCustomers()).some(c=>c.unsub&&((email&&[cleanEmail(c.email),cleanEmail(c.email2)].includes(email))||
           [c.phone,c.whatsapp].some(n=>String(n||'').replace(/\D/g,'')===phone.slice(1))));
         if(!blocked){
-          const result=await customerDirectory.capture({name,email,phone,whatsapp:phone,emailOffers,whatsappOffers,platform},rateKey);
+          const result=await customerDirectory.capture({name,email,phone,whatsapp:phone,emailOffers,whatsappOffers,platform,country,interest},rateKey);
           if(result==='limited')return err(429,'Too many requests. Try again in one hour.');
         }
         return ok({ok:true});
@@ -4163,11 +4178,14 @@ export function createBackend({ directory, customerDirectory, researchNow, trans
         const user={actor:actorName,userId:ses.id,owner:isOwner,rights:Object.keys(promotionPermissions).filter(k=>can('pr_'+k))};
         let result;
         if(customer && action==='research')return err(400,'Only direct requests are supported');
-        if(customer && ['read','reviewexport'].includes(action)){
+        if(customer && ['read','reviewexport','organicexport'].includes(action)){
           const [customers,requests,bad]=await Promise.all([getCustomers(),store.get('trialqueue'),getBad()]);
           const candidates=customerReviewRows(customers,requests||[],bad);
           result=await targetDirectory.execute(user,{action:'read'},{customer:true,candidates});
-          if(action==='reviewexport') result={rows:result.prospects};
+          const organic=organicContacts(result.leads,[...customers,...(requests||[])],bad);
+          if(action==='organicexport')result={rows:organic};
+          else if(action==='reviewexport') result={rows:result.prospects};
+          else result.organicIds=organic.map(x=>x.id);
         } else if (['translate','research'].includes(action)) {
           if (!isOwner) return err(403,'Owner only');
           try { result=action==='translate'?await translateOffer(s.ai,body):await researchNow(); }

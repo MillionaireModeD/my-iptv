@@ -58,3 +58,20 @@ test('owner review projects only contact fields and suppresses duplicates across
  assert.ok(prospects.every(p=>p.consent==='Not recorded'));
  assert.equal(d.leads.length,1);
 });
+
+import {organicContacts} from '../public/core.js';
+test('organic view excludes previous customers, trial requests, opt-outs and duplicates',()=>{
+ const d=initialPromotions();customerOffers(d);
+ const x={name:'Visitor',country:'Canada',interest:'Free trial',phone:'+12025550101',email:'test@example.org',emailOffers:true,platform:'facebook'};
+ assert.ok(captureInterest(d,x));
+ const lead=d.leads[0];
+ assert.equal(lead.interest,x.interest);
+ assert.equal(lead.country,x.country);
+ assert.equal(organicContacts([lead,lead],[]).length,1);
+ assert.equal(organicContacts([lead],[{email2:'TEST@example.org'}]).length,0);
+ assert.equal(organicContacts([lead],[{whatsapp:'+1 202 555 0101'}]).length,0);
+ assert.equal(organicContacts([{...lead,actor:'Free trial form'}],[]).length,0);
+ assert.equal(organicContacts([lead],[],{'test@example.org':true}).length,0);
+ unsubscribeCredit(d,lead.emailToken);
+ assert.equal(organicContacts([lead],[]).length,0);
+});
