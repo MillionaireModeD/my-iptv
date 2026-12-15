@@ -3410,6 +3410,27 @@ export function createBackend({ directory, customerDirectory, researchNow, trans
         }
         return ok({ ok: true });
       }
+      if (R('POST','/api/offers')) {
+        if(!customerDirectory) return err(503,'Offer registration is unavailable.');
+        const name=String(body.name||'').trim(), phone=String(body.phone||'').trim();
+        const emailOffers=body.emailOffers===true, whatsappOffers=body.whatsappOffers===true;
+        const email=emailOffers ? cleanEmail(body.email) : '';
+        if(!emailOffers && !whatsappOffers)return err(400,'Choose at least one contact method.');
+        if(!name || name.length>80 || /[<>\x00-\x1f]/.test(name) || !/^\+[1-9]\d{7,14}$/.test(phone))
+          return err(400,'Enter your name and phone number with country code.');
+        if(emailOffers && (!email || email.length>254 || email!==String(body.email||'').trim().toLowerCase()))
+          return err(400,'Enter a valid email address.');
+        if(!await captchaVerify(s,body))return err(400,'Check your answer or reload for a new question.');
+        const platform=['facebook','instagram','google','tiktok','whatsapp','telegram','website'].includes(body.platform)?body.platform:'direct';
+        const rateKey=await hmac(s.security.proxySecret,'offers:'+String(body.ip||'unknown'));
+        const blocked=(await getCustomers()).some(c=>c.unsub&&((email&&[cleanEmail(c.email),cleanEmail(c.email2)].includes(email))||
+          [c.phone,c.whatsapp].some(n=>String(n||'').replace(/\D/g,'')===phone.slice(1))));
+        if(!blocked){
+          const result=await customerDirectory.capture({name,email,phone,whatsapp:phone,emailOffers,whatsappOffers,platform},rateKey);
+          if(result==='limited')return err(429,'Too many requests. Try again in one hour.');
+        }
+        return ok({ok:true});
+      }
       if (R('POST', '/api/trial')) {
         actorName = 'trial sign-up';
         if (!s.trial.enabled) return err(403, 'trial_off');

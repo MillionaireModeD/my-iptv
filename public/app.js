@@ -1,6 +1,6 @@
-import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=158';
+import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=159';
 import { loadLogos, logosReady, findLogo } from './logos.js?v=83';
-import { siteHtml, ensureSiteLang } from './site.js?v=124';
+import { siteHtml, ensureSiteLang } from './site.js?v=159';
 import { ic } from './icons.js?v=102';
 import { parseM3U, m3uAnswer } from './m3u.js?v=83';
 import { TIME_ZONES, timezoneOffsetLabel, zonedDayAndMinute, formatInZone, shiftRangeUtc } from './timezones.js?v=2';
@@ -257,6 +257,7 @@ function route() {
   if (state.token) pushRelink();
   if (state.token && state.role === 'user') setTimeout(reportDevice, 1200);
   const path = location.pathname.replace(/\/+$/, '') || '/';
+  if (path === '/offers') return renderOffers();
   if (path === '/app') return renderAppPage();
   takeDeepLink();
   // Before the dashboard opens: one tap to allow notifications (customers, resellers, agents, owner)
@@ -341,6 +342,28 @@ function publicPkgCard(p, kind, b) {
   const meta = kind === 'reseller' ? t('pkgCreditsN', { n: p.credits }) : [p.days ? t('daysN', { n: p.days }) : '', p.devices ? t('devices', { n: p.devices }) : ''].filter(Boolean).join(' · ');
   const wa = waUrl(b, `${b.appName || 'INTPROTO-TV'}: ${title} (${pr})`);
   return `<div class="plan-c trial-pkg">${p.badge ? `<div class="small" style="color:var(--accent);font-weight:700">${esc(pkgName(p.badge))}</div>` : ''}<b dir="auto">${esc(title)}</b><div class="pp" dir="ltr">${pr}</div>${meta ? `<div class="small muted">${meta}</div>` : ''}${wa ? `<a class="btn sm wa-btn block" style="margin-top:8px" href="${esc(wa)}" target="_blank" rel="noopener">💬 ${esc(t('pkgOrderWa'))}</a>` : ''}</div>`;
+}
+function renderOffers() {
+  const challenge=state.config.captcha;
+  $('#app').innerHTML=`<main style="max-width:540px;margin:4vh auto;padding:16px">
+    <section class="card" style="padding:clamp(18px,5vw,32px)">
+      <a href="/" style="display:flex;align-items:center;gap:12px;text-decoration:none"><img width="48" height="48" src="/logo.png" alt=""><b>INTPROTO-TV</b></a>
+      <h1 style="font-size:clamp(24px,5vw,32px)">Get IPTV subscription offers</h1>
+      <p>Choose how you’d like to hear about available plans and discounts. No purchase or trial required.</p>
+      <form data-form="offers" style="display:grid;gap:12px">
+        ${field('Your name','name','',{attrs:'required maxlength="80" autocomplete="name"'})}
+        ${phoneField('Phone with country code','phone')}
+        <small>We use your number to match your contact record. Select WhatsApp below to receive messages on this number.</small>
+        ${toggle('Send me offers on WhatsApp','whatsappOffers',false)}
+        ${toggle('Send me offers by email','emailOffers',false)}
+        ${field('Email for email offers','email','',{type:'email',attrs:'autocomplete="email" maxlength="254"'})}
+        ${challenge?field(esc(challenge.q),'captchaAnswer','',{attrs:'required inputmode="numeric"'}):''}
+        <small>Choose at least one channel. Unsubscribe by email or reply STOP on WhatsApp.</small>
+        <div role="alert"></div>
+        <button type="submit" class="btn primary block">Request offers</button>
+      </form>
+      <p><a href="/freetrial">Try for free</a> · <a href="/support">Contact support</a></p>
+    </section></main>`;
 }
 function renderFreeTrial() {
   const b = state.config.branding || {}, tr = state.config.trial || {};
@@ -742,7 +765,7 @@ async function renderAdmin() {
     else if (t === 'stock') body.innerHTML = await adminStock(s);
     else if (t === 'sales') body.innerHTML = await adminSalesPage();
     else if (t === 'promotion-resellers' || t === 'customer-promotions') {
-      const {openDirectory}=await import('./promotion-directory.js?v=158');
+      const {openDirectory}=await import('./promotion-directory.js?v=159');
       await openDirectory(body,{customer:t==='customer-promotions',api,modal,closeModal,toast,field,esc,download});
     }
     else if (t === 'resellers') body.innerHTML = await adminResellerPage();
@@ -3842,6 +3865,16 @@ async function saveSettings(partial, quiet) {
 }
 
 const forms = {
+  async offers(f) {
+    const info=formToObj(f), button=f.querySelector('button'), notice=f.querySelector('[role=alert]');
+    button.disabled=true;
+    try {
+      const phone=fullPhone(f,'phone');
+      if(!phone)throw Error('Enter a valid international phone number.');
+      await api('POST','/api/offers',{...info,phone,captchaId:state.config.captcha?.id,platform:new URLSearchParams(location.search).get('src')});
+      f.innerHTML='<div class="notice success" role="status">Thank you. Your request has been received. Existing opt-outs remain in effect.</div>';
+    } catch(e){notice.textContent=e.message;button.disabled=false;}
+  },
   async 'wa-nums'(f) { const rows = [...f.querySelectorAll('.wa-num')].map((el) => { const i = el.querySelector('[name^=label_]').name.slice(6); return { id: el.dataset.wa, label: f['label_' + i].value.trim(), use: f['use_' + i].value, number: (fullPhone(f, 'num_' + i) || '').replace(/\D/g, ''), on: f['on_' + i].checked }; });
     const bad = rows.find((r) => r.number.length < 8); if (bad) return toast('Each number needs a country code and the number.', true);
     await saveSettings({ waNumbers: rows }); renderAdmin(); },

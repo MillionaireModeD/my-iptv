@@ -130,7 +130,7 @@ export function siteHtml({ config, lang, langs, page }) {
   const cta = trialOn ? `<button class="btn primary lg" data-act="trial">${fill(L.trial, { h })}</button><a class="btn lg" href="#pricing" data-act="site-jump" data-to="pricing">${L.seePlans}</a>`
     : `<a class="btn primary lg" href="#pricing" data-act="site-jump" data-to="pricing">${L.seePlans}</a><button class="btn lg" data-act="site-login">${L.signIn}</button>`;
   return `<div class="site">${head}<main id="main">
-    <section class="s-hero"><div><h1>${h1}</h1><p class="s-sub">${esc(L.sub)}</p><div class="s-cta">${cta}</div></div>
+    <section class="s-hero"><div><h1>${h1}</h1><p class="s-sub">${esc(L.sub)}</p><div class="s-cta">${cta}<a class="btn lg" href="/offers?src=website">Get offers</a></div></div>
       <div class="s-tiles">${L.tiles.map(([t, d], i) => `<div class="s-tile">${ic(['tv', 'film', 'devices', 'chat'][i], 30)}<b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('')}</div></section>
     <section class="s-show" aria-hidden="true"><div class="s-preview"><div class="s-pv-bar"><span></span><span></span><span></span><b>${app}</b></div>
         <div class="s-pv-tiles"><div class="t-live">${ic('tv', 30)}<b>${esc(L.prev[0])}</b></div><div class="t-movies">${ic('film', 30)}<b>${esc(L.prev[1])}</b></div><div class="t-series">${ic('series', 30)}<b>${esc(L.prev[2])}</b></div></div>

@@ -3240,3 +3240,23 @@ test('trial offer collection is optional, channel-specific and separate from res
   assert.equal(captured[0].email,'customer2@example.org');
  }
 });
+
+test('public offer signup validates channels, attributes sources, and suppresses opt-outs',async()=>{
+ const x=setup(), captured=[];
+ const be=createBackend({store:x.store,customerDirectory:{capture:async (data,key)=>{
+   assert.ok(key);captured.push(data); if(captured.length>2)return 'limited';
+ }}});
+ const submit=body=>be.handle({method:'POST',path:'/api/offers',body:{phone:'+12025550100',name:'Example',...body},query:{}});
+ assert.equal((await submit({})).status,400);
+ assert.equal((await submit({emailOffers:true,email:'not-a-mail'})).status,400);
+ assert.equal((await submit({whatsappOffers:true,platform:'instagram',email:'unused@example.org'})).status,200);
+ assert.equal(captured[0].email,'');
+ assert.equal(captured[0].platform,'instagram');
+ assert.equal((await submit({emailOffers:true,email:'visitor@example.org',platform:'<script>'})).status,200);
+ assert.equal(captured[1].platform,'direct');
+ assert.equal(captured[1].whatsappOffers,false);
+ await x.store.put('customers',[{phone:'+12025550100',unsub:true}]);
+ assert.equal((await submit({whatsappOffers:true})).status,200);
+ assert.equal(captured.length,2);
+ assert.equal((await submit({whatsappOffers:true,phone:'+12025550101'})).status,429);
+});

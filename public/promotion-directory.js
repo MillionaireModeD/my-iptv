@@ -414,7 +414,10 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
       )).join(''))));
   }
   function research() {
-    if(customer) return card('Trial signups','<p>Customers appear here when they choose email or WhatsApp offers on the <a href="/freetrial" target="_blank" rel="noopener">free trial form</a>. Refresh to load new requests. Imported contacts require separate consent.</p>');
+    if(customer) return card('Collect customer requests',
+      '<p>Share an offer link or use the <a href="/freetrial" target="_blank" rel="noopener">free trial form</a>. Refresh to see new opt-ins. The link identifies the source, not the visitor’s identity.</p>'+
+      row(['facebook','instagram','google','tiktok','whatsapp','telegram'].map(p=>btn('copyoffers','Copy '+p+' link',p)).join(''))+
+      '<a href="/offers" target="_blank" rel="noopener">Open signup page</a>');
 
     const r = d.runs[0];
     return card(
@@ -433,7 +436,7 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
   }
   function draw() {
     root.innerHTML =
-      `<div class="card"><div class="small muted">${customer?"CUSTOMER PROMOTIONS":"RESELLER"} · v158 · ${d.today} · Asia/Bangkok</div>
+      `<div class="card"><div class="small muted">${customer?"CUSTOMER PROMOTIONS":"RESELLER"} · v159 · ${d.today} · Asia/Bangkok</div>
    <h2>${tabs[tab]}</h2>${row(tabs.map((s, i) => ((customer && i===10) || (i === 9 && !can('stats')) || (i === 7 && !can('prepare')) ? '' : btn('tab', s, i, i === tab))).join(''))}
    ${row((can('add') ? btn('add', 'Add contact', '', true) + btn('import', 'Manual import')+(customer?btn('inquiry','Extract from inquiry'):'') : '') + (can('export') ? btn('export', 'Export CSV') : '') + btn('refresh', 'Refresh'))}</div>` +
       (tab === 0
@@ -577,6 +580,12 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
             csv((await post('export')).rows.filter(match)),
             'text/csv;charset=utf-8',
           );
+        case 'copyoffers': {
+          const link='https://intproto-tv.store/offers?src='+k;
+          try{await navigator.clipboard.writeText(link);toast('Link copied');}
+          catch{show('Copy signup link',field('Signup link','link',link));}
+          return;
+        }
         case 'inquiry':
           return show('Customer inquiry',area('Paste a message sent directly to your business. Only the email and phone will be extracted.','text')+btn('extract','Review details','',true));
         case 'extract':
