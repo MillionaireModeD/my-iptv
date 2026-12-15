@@ -128,24 +128,24 @@ export function creditMail(t, c, lang = 'en', unsubscribe = '') {
     .replace(/[\r\n]/g, ' ')
     .trim();
   const body = lines.join('\n').trim();
-  const html = creditPromotionHtml({ subject, body }, {}, lang, unsubscribe);
+  const html = creditPromotionHtml({ subject, body, customer:t.customer }, {}, lang, unsubscribe);
   return { subject, html, message };
 }
 export function creditPromotionHtml(template, values, lang = 'en', unsubscribe = '') {
   const body = personalizeCreditPromotion(template, values);
-  const opt = {en:'Unsubscribe from credit offers',fr:'Se désabonner des offres',ar:'إلغاء الاشتراك في العروض',es:'Cancelar la suscripción'}[lang];
-  const buttons = resellerLinks.map((url,i)=>`<a href="${url}" style="display:inline-block;margin:4px 4px 4px 0;background:${i===0?'#087f98':'#102b39'};color:white;padding:12px 16px;border-radius:8px;text-decoration:none">${linkLabels[lang][i]}</a>`).join(' ');
+  const opt = template.customer && lang==='en' ? 'Unsubscribe from subscription offers' : {en:'Unsubscribe from credit offers',fr:'Se désabonner des offres',ar:'إلغاء الاشتراك في العروض',es:'Cancelar la suscripción'}[lang];
+  const buttons = (template.customer ? resellerLinks.slice(1) : resellerLinks).map((url,i)=>`<a href="${url}" style="display:inline-block;margin:4px 4px 4px 0;background:${i===0?'#087f98':'#102b39'};color:white;padding:12px 16px;border-radius:8px;text-decoration:none">${linkLabels[lang][i+(template.customer?1:0)]}</a>`).join(' ');
   return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
   <body style="margin:0;background:#edf5f7;font-family:Arial,sans-serif;padding:14px">
   <table role="presentation" width="100%" align="center" cellpadding="0" cellspacing="0" style="max-width:600px;background:white;border-radius:16px;overflow:hidden">
   <tr><td style="padding:26px;background:#102b39;color:white;border-bottom:4px solid #18b8c9">
   <img src="https://intproto-tv.store/logo.png" alt="INTPROTO-TV" width="80" style="display:block;margin-bottom:16px;border-radius:50%">
-  <small style="color:#6de4e9">INTPROTO-TV · RESELLER PROGRAM</small>
+  <small style="color:#6de4e9">INTPROTO-TV · ${template.customer?"SUBSCRIPTION OFFERS":"RESELLER PROGRAM"}</small>
   <h1 style="font-size:24px;line-height:1.25;margin:14px 0 0">${htmlEscape(template.subject)}</h1></td></tr>
   <tr><td style="padding:24px;line-height:1.6;color:#172b34;overflow-wrap:anywhere">
   ${htmlEscape(body).replace(/\n/g, '<br>')}
   <p>${buttons}</p>
-  <p style="font-size:12px;color:#526779">${unsubscribe ? '<a style="color:#076579" href="https://intproto-tv.store/#unsub=pr-' + encodeURIComponent(unsubscribe) + '">' + opt + '</a>' : 'Reply to opt out of future promotions.'}</p>
+  <p style="font-size:12px;color:#526779">${unsubscribe ? '<a style="color:#076579" href="https://intproto-tv.store/#unsub=' + (template.customer?'cp-':'pr-') + encodeURIComponent(unsubscribe) + '">' + opt + '</a>' : 'Reply to opt out of future promotions.'}</p>
   </td></tr></table></body></html>`;
 }
 
@@ -173,6 +173,7 @@ export const initialPromotions = () => ({
 });
 export const variables = (t, c) => ({
   'Reseller Name': c.name,
+  'Customer Name': c.name,
   Country: c.country,
   'Panel Name': c.panel,
   'Credit Quantity': t.quantity,
@@ -183,13 +184,13 @@ export const variables = (t, c) => ({
   'Bonus Credits': t.bonus,
   'Trial Duration': t.duration,
   'Expiration Date': t.end,
-  Website: resellerLinks[0],
+  Website: t.customer ? 'https://intproto-tv.store/' : resellerLinks[0],
   'WhatsApp Number': c.whatsapp,
 });
 export function renderOffer(t, c, lang = 'en') {
   const text = offerText(t,c,lang);
   if (!text) return '';
-  const links = resellerLinks.map((url,i)=>text.includes(url)?'':linkLabels[lang][i]+' · '+url).filter(Boolean);
+  const links = resellerLinks.map((url,i)=>(t.customer && i===0)||text.includes(url)?'':linkLabels[lang][i]+' · '+url).filter(Boolean);
   return [text,links.join('\n')].join('\n\n').trim();
 }
 export function eligible(t, c, day = bangkok()) {

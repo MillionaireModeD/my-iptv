@@ -436,6 +436,7 @@ export const ROLE_PRESETS = {
   'Full access': GRANTABLE_KEYS,
 };
 function permFor(method, path, body) {
+  if (path === '/api/admin/customer-promotions') return 'owner';
   if (path === '/api/admin/promotion-resellers') return 'pr_view';
   if (['/api/admin/me', '/api/admin/email/status', '/api/admin/stats', '/api/admin/panel/credits', '/api/admin/me/password'].includes(path) || path.startsWith('/api/admin/2fa')) return null;
   if (path.startsWith('/api/admin/tickets') || path.startsWith('/api/admin/chat') || path.startsWith('/api/admin/receipts') || path === '/api/admin/sync') return method === 'GET' ? 'customers_view' : 'customers_edit';
@@ -2015,7 +2016,7 @@ export function renderCampaign(s, campaign, person = null, part = 'all') {
   };
 }
 
-export function createBackend({ directory, researchNow, translateOffer, production = false, ledger, store, fetchFn, cacheMs = 0, mode = 'server' }) {
+export function createBackend({ directory, customerDirectory, researchNow, translateOffer, production = false, ledger, store, fetchFn, cacheMs = 0, mode = 'server' }) {
   let sCache = null, sAt = 0;
   const aiPhotoQuotaQueues = new Map();
   async function reserveAiPhotoAttempt(key) {
@@ -3436,11 +3437,17 @@ export function createBackend({ directory, researchNow, translateOffer, producti
           await store.put(k, n + 1, 86400);
         }
         // All-agents queue mode (spec §4): the request goes to the shared panel; an authorized agent claims and processes it.
+        const collectOffers=async()=>{
+          if(!customerDirectory || !(body.emailOffers===true || body.whatsappOffers===true))return;
+          if(list.some(c=>c.unsub && [cleanEmail(c.email),cleanEmail(c.email2)].includes(email)))return;
+          try { await customerDirectory.capture({name,email,phone,whatsapp,emailOffers:body.emailOffers===true,whatsappOffers:body.whatsappOffers===true}); }
+          catch { console.warn('Trial promotion signup unavailable'); }
+        };
         if (s.trial.mode === 'agents') {
           const tql = (await store.get('trialqueue')) || [];
           const refCode = normRefCode(body.ref || body.refCode || query.ref);
           const entry = { id: uid(6), name, email, phone, whatsapp, telegram, lang: okLang(body.lang), refCode, at: Date.now(), status: 'pending', claimedBy: '', claimedAt: 0, handledBy: '', doneAt: 0, customerId: '', note: '' };
-          tql.unshift(entry); await store.put('trialqueue', tql.slice(0, 300));
+          tql.unshift(entry); await store.put('trialqueue', tql.slice(0, 300)); await collectOffers();
           await log('trial', `Free trial request queued for ${name} <${email}> (all-agents queue)`);
           await pushAgents(s, 'trials', { title: '🎁 Free trial request waiting', body: `${name} · ${email}`, tag: 'trial-' + entry.id });
           await notifyAdmin(s, `Trial request waiting: ${name}`, `A customer asked for a free trial and is waiting for an agent to process it.\n\n${name}\n${email}\n${phone}${whatsapp && whatsapp !== phone ? '\nWhatsApp ' + whatsapp : ''}${telegram ? '\nTelegram @' + telegram : ''}\n\nOpen Trial queue in the dashboard, paste the M3U link from your panel and send the trial.`);
@@ -3477,7 +3484,7 @@ export function createBackend({ directory, researchNow, translateOffer, producti
         if (!lineReady) c.pendingLine = now; // waits for you to paste a line; the customer is told and you are notified
         const directRef = await findByRefCode(list, normRefCode(body.ref || body.refCode || query.ref));
         if (directRef) c.referredBy = directRef.id;
-        list.push(c); await saveCustomers(list);
+        list.push(c); await saveCustomers(list); await collectOffers();
         await recordSale(s, c, { type: 'trial', plan: null, days: 1, credits: Number(s.trial.credits) || 0, amount: 0, accountId: '' });
         let sent = { ok: false };
         if (lineReady) { const m = accessEmail(s, c, password, 'trial', body.appUrl); sent = await sendEmail(s, email, m.subject, m.html); }
@@ -3509,6 +3516,10 @@ export function createBackend({ directory, researchNow, translateOffer, producti
         return ok({ ok: true });
       }
       if (R('POST', '/api/unsub')) { // public: link from newsletter footer
+        if(customerDirectory && /^cp-[a-f0-9-]{36}$/.test(body.t)){
+          await customerDirectory.unsubscribe(body.t.slice(3));
+          return ok({ok:true,app:'INTPROTO-TV subscription offers'});
+        }
         if(directory && /^pr-[a-f0-9-]{36}$/.test(body.t)){
           await directory.unsubscribe(body.t.slice(3));
           return ok({ok:true,app:'INTPROTO-TV Reseller Credits'});
@@ -4096,30 +4107,34 @@ export function createBackend({ directory, researchNow, translateOffer, producti
         const allow = path === '/api/admin/me' || path === '/api/admin/attendance' || path.startsWith('/api/admin/2fa') || path.startsWith('/api/admin/bylaws') || path === '/api/admin/me/password' || path === '/api/admin/guide';
         if (!checkedIn && !allow) return err(403, 'checkin_required');
       }
-      if (path === '/api/admin/promotion-resellers') {
-        if (!directory) return err(503,'Reseller storage unavailable');
+      if (path === '/api/admin/promotion-resellers' || path === '/api/admin/customer-promotions') {
+        const customer=path==='/api/admin/customer-promotions';
+        if(customer&&!isOwner)return err(403,'Owner only');
+        const targetDirectory=customer?customerDirectory:directory;
+        if (!targetDirectory) return err(503,'Reseller storage unavailable');
         if (!['GET','POST'].includes(method)) return err(405,'Use GET or POST');
         const action=method==='GET'?'read':body.action;
         if (!/^[a-z]{3,16}$/.test(action)) return err(400,'Select an operation');
         const user={actor:actorName,userId:ses.id,owner:isOwner,rights:Object.keys(promotionPermissions).filter(k=>can('pr_'+k))};
         let result;
+        if(customer && action==='research')return err(400,'Only direct requests are supported');
         if (['translate','research'].includes(action)) {
           if (!isOwner) return err(403,'Owner only');
           try { result=action==='translate'?await translateOffer(s.ai,body):await researchNow(); }
           catch(e){return err(502,e.message)}
-        } else result=await directory.execute(user,{...body,action},isOwner && action==='read' ? {packages:s.resellerPackages,currency:s.currency} : null);
+        } else result=await targetDirectory.execute(user,{...body,action},customer?{customer:true}:isOwner && action==='read' ? {packages:s.resellerPackages,currency:s.currency} : null);
         if (result.error) return err(result.error==='Permission denied'||result.error==='Owner approval required'?403:400,result.error);
         if(action==='mailsend'){
           const {to,receipt,key,subject,html}=result;
           const blocked=cleanEmail(to)!==to||(await getCustomers()).some(c=>c.unsub&&[cleanEmail(c.email),cleanEmail(c.email2)].includes(to));
           const delivery=blocked?{ok:false,error:'Address not eligible'}:await sendEmail(s,to,subject,html,receipt);
-          if(!delivery.uncertain)await directory.mailResult(key,receipt,!!delivery.ok);
+          if(!delivery.uncertain)await targetDirectory.mailResult(key,receipt,!!delivery.ok);
           if(!delivery.ok)return err(502,delivery.uncertain?'Delivery unknown. Check Resend before retrying.':delivery.error||'Email unavailable');
           result={sent:1};
         }
         if (action!=='read') {
           const target=String(body.id||body.template||body.history||'').replace(/[^a-zA-Z0-9-]/g,'').slice(0,40);
-          try { await log('marketing','Promotion Resellers · '+action+' '+target); }
+          try { await log('marketing',(customer?'Customer Promotions · ':'Promotion Resellers · ')+action+' '+target); }
           catch { console.warn('Reseller activity log temporarily unavailable',action); }
         }
         return ok(result);
@@ -5985,7 +6000,7 @@ export function createBackend({ directory, researchNow, translateOffer, producti
       if (R('POST', '/api/admin/orders/organize')) { // owner: full backup first, then only ADDS the original order date (orderAt). Order numbers are never changed.
         const list = await getCustomers(); const sales = await getSales();
         const at = Date.now(); const key = 'backup:' + at;
-        await store.put(key, { version: 2, promotionResellers: directory && isOwner ? await directory.snapshot() : undefined, exportedAt: at, settings: s, customers: list, sales, tx: await getTx(), stock: await getStock(), resellers: await getResellers(), ibo: (await store.get('ibo')) || [] });
+        await store.put(key, { version: 2, customerPromotions: customerDirectory && isOwner ? await customerDirectory.snapshot() : undefined, promotionResellers: directory && isOwner ? await directory.snapshot() : undefined, exportedAt: at, settings: s, customers: list, sales, tx: await getTx(), stock: await getStock(), resellers: await getResellers(), ibo: (await store.get('ibo')) || [] });
         const bl = ((await store.get('backups')) || []); bl.unshift({ key, at, customers: list.length, why: 'Before organizing order numbers' });
         for (const old of bl.slice(5)) await store.del(old.key); await store.put('backups', bl.slice(0, 5));
         const first = new Map(); for (const x of sales) if (x.customerId && Number(x.at) && (!first.has(x.customerId) || x.at < first.get(x.customerId))) first.set(x.customerId, Number(x.at));
@@ -7193,9 +7208,10 @@ export function createBackend({ directory, researchNow, translateOffer, producti
         await log('customer', `Imported ${added} clients${skipped ? ` (${skipped} skipped: already exist)` : ''}`);
         return ok({ added, skipped, total: list.length });
       }
-      if (R('GET', '/api/admin/backup')) return ok({ version: 2, promotionResellers: directory && isOwner ? await directory.snapshot() : undefined, exportedAt: Date.now(), settings: s, customers: await getCustomers(), sales: await getSales(), tx: await getTx(), stock: await getStock(), resellers: await getResellers(), accounts: await getAccounts() });
+      if (R('GET', '/api/admin/backup')) return ok({ version: 2, customerPromotions: customerDirectory && isOwner ? await customerDirectory.snapshot() : undefined, promotionResellers: directory && isOwner ? await directory.snapshot() : undefined, exportedAt: Date.now(), settings: s, customers: await getCustomers(), sales: await getSales(), tx: await getTx(), stock: await getStock(), resellers: await getResellers(), accounts: await getAccounts() });
       if (R('POST', '/api/admin/restore')) {
         if (!isObj(body.settings) || !Array.isArray(body.customers)) return err(400, 'This is not a valid backup file.');
+        if (customerDirectory && body.customerPromotions?.customerOffers && isOwner) await customerDirectory.restore(body.customerPromotions);
         if (directory && body.promotionResellers && isOwner) await directory.restore(body.promotionResellers);
         const next = deepMerge(DEFAULT_SETTINGS(), body.settings);
         next.security.proxySecret = s.security.proxySecret;

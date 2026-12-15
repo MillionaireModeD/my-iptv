@@ -335,7 +335,7 @@ export function operate(d, user, b) {
       ownerOnly();
       const x = offer(b.fields);
       if (b.template) check(t, 'Template not found');
-      const record = { ...x, edition: id(), id: t?.id || id(), approved: false, enabled: false };
+      const record = { ...x, customer:!!d.customerOffers, edition: id(), id: t?.id || id(), approved: false, enabled: false };
       if (t) d.templates[d.templates.indexOf(t)] = record;
       else d.templates.push(record);
       break;
@@ -545,4 +545,37 @@ Reply with CREDITS and your panel name. Our support team will confirm eligibilit
   d.templates.unshift(...drafts.map(t=>({...t,id:id(),edition:id(),approved:false,enabled:false})));
   d.panelOffersV1 = true;
   d.revision++;
+}
+
+// This directory is separate from the public-business research queue.
+export function customerOffers(d) {
+  if (d.customerOffers) return;
+  d.customerOffers = true;
+  d.research = false;
+  d.templates = [20,30].map(discount=>({
+    id:'subscription'+discount,customer:true,title:discount+'% off · IPTV subscription',
+    discount,approved:false,enabled:false,
+    body:`Save [Discount]% on an eligible IPTV subscription
+
+Hello [Customer Name],
+
+Thanks for your interest in INTPROTO-TV. Ask us about [Discount]% off a qualifying subscription. Tell us which device you use and how many months you need. Our support team will confirm your price and eligibility before you pay.
+
+Reply STOP to opt out of offers.`
+  }));
+  d.revision++;
+}
+export function captureInterest(d,input) {
+  if(input.emailOffers!==true && input.whatsappOffers!==true) return false;
+  const actor='Free trial form';
+  const added=addContacts(d,[{name:input.name,phone:input.phone,email:input.email,
+    whatsapp:input.whatsappOffers===true?'+'+input.whatsapp.replace(/[^0-9]/g,''):'',source:'https://intproto-tv.store/freetrial',
+    notes:'Requested IPTV subscription offers through the trial form.'}],actor,true);
+  if(!added) return false;
+  const c=d.leads.at(-1);
+  for(const [enabled,action,channel] of [[input.emailOffers,'emailconsent','Email'],[input.whatsappOffers,'consent','WhatsApp']]){
+    if(enabled===true) operate(d,{owner:true,actor},{action,id:c.id,revision:d.revision,
+      confirm:true,proof:channel+' subscription offers selected on the free trial form.'});
+  }
+  return true;
 }

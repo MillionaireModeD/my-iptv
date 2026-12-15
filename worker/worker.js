@@ -52,7 +52,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const directory = env.PROMOTIONS.getByName('owner');
-    const backend = createBackend({ directory, researchNow:()=>research(directory,backend.getSettings,env.DB,false,env.AI), translateOffer:(ai,b)=>translate(ai,b,fetch,env.AI),
+    const backend = createBackend({ directory, customerDirectory:env.PROMOTIONS.getByName("customer-offers"), researchNow:()=>research(directory,backend.getSettings,env.DB,false,env.AI), translateOffer:(ai,b)=>translate(ai,b,fetch,env.AI),
       production: !['localhost','127.0.0.1','[::1]'].includes(url.hostname), ledger: env.CAMPAIGNS.getByName('owner'), store: kvStore(env.DB), fetchFn: (u, i) => fetch(u, i), cacheMs: 30000, mode: 'server' });
 
     // Same-domain app downloads: keep the browser on intproto-tv.store and stream release files as attachments.
@@ -249,7 +249,7 @@ export class CampaignLedger extends DurableObject {
 }
 
 import {initialPromotions,bangkok} from '../public/promotion-resellers.js';
-import {operate,installPanelOffers,stageReviews,addContacts,finishEmail,unsubscribeCredit} from './promotions.js';
+import {customerOffers,captureInterest,operate,installPanelOffers,stageReviews,addContacts,finishEmail,unsubscribeCredit} from './promotions.js';
 import {discover,translate,supportsSearch,directoryDiscovery} from './research.js';
 
 // All reads and writes for one directory are synchronous SQL transactions.
@@ -276,7 +276,21 @@ export class PromotionDirectory extends DurableObject {
       }
     });
   }
+  capture(input){
+    const d=this.read();
+    customerOffers(d);
+    if(captureInterest(d,input)) this.save(d);
+  }
   async execute(user,body,catalog){
+    if(catalog?.customer){
+      if(!user.owner || ['schedule','verify','dismiss'].includes(body.action))return {error:'Permission denied'};
+      const d=this.read(),before=d.revision;
+      customerOffers(d);
+      let result;
+      try{result=operate(d,user,body)}catch(e){return {error:e.message}}
+      if(before!==d.revision)this.save(d);
+      return result;
+    }
     if(user.owner && body.action==='read' && !this.read().reviewSeed) {
       const rows=await this.env.DB.get('pr:review-v1','json').catch(()=>null);
       const state=this.read();
@@ -322,6 +336,7 @@ export class PromotionDirectory extends DurableObject {
     next.reviews=live.reviews||data.reviews||[];
     next.reviewSeed=live.reviewSeed;
     next.panelOffersV1=data.panelOffersV1;
+    next.customerOffers=live.customerOffers||data.customerOffers;
     next.revision=live.revision+1;next.runs=live.runs;next.research=live.research;
     this.save(next);
   }

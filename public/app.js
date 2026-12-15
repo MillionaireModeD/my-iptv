@@ -1,4 +1,4 @@
-import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=156';
+import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=158';
 import { loadLogos, logosReady, findLogo } from './logos.js?v=83';
 import { siteHtml, ensureSiteLang } from './site.js?v=124';
 import { ic } from './icons.js?v=102';
@@ -327,7 +327,11 @@ function trialForm() {
     ${toggle(t('sameWhatsapp'), 'same', true)}
     <div id="wa-field" style="display:none">${phoneField(t('whatsapp'), 'whatsapp', false)}</div>
     ${state.config?.captcha ? `<label class="field" style="flex-direction:row;align-items:center;gap:10px"><span style="min-width:130px">${t('captchaQ', { q: esc(state.config.captcha.q) })}</span><input name="captchaAnswer" inputmode="numeric" autocomplete="off" required placeholder="=" style="width:110px;text-align:center" aria-label="captcha"></label><input type="hidden" name="captchaId" value="${esc(state.config.captcha.id)}">` : ''}
-    <div id="trial-err" aria-live="polite"></div>
+    <fieldset style="border:0;padding:0;min-width:0"><legend>Optional IPTV subscription offers</legend>
+        ${toggle('Send me offers by email','emailOffers',false)}
+        ${toggle('Send me offers on WhatsApp','whatsappOffers',false)}
+        <small>You can start a trial without offers. Unsubscribe by email or reply STOP on WhatsApp.</small></fieldset>
+        <div id="trial-err"  aria-live="polite"></div>
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" class="btn ghost" data-act="close-modal">${t('cancel')}</button><button class="btn primary">🎁 ${t('getTrial')}</button></div>
   </form>`;
 }
@@ -358,7 +362,11 @@ function renderFreeTrial() {
         ${toggle(t('sameWhatsapp'), 'same', true)}
         <div id="wa-field" style="display:none">${phoneField(t('whatsapp'), 'whatsapp', false)}</div>
         ${cap}
-        <div id="trial-err" aria-live="polite"></div>
+        <fieldset style="border:0;padding:0;min-width:0"><legend>Optional IPTV subscription offers</legend>
+        ${toggle('Send me offers by email','emailOffers',false)}
+        ${toggle('Send me offers on WhatsApp','whatsappOffers',false)}
+        <small>You can start a trial without offers. Unsubscribe by email or reply STOP on WhatsApp.</small></fieldset>
+        <div id="trial-err"  aria-live="polite"></div>
         <button class="btn primary block" style="margin-top:10px">🎁 ${esc(t('getTrial'))}</button>
       </form>`;
   $('#app').innerHTML = `<div class="site"><main class="s-doc" id="main" style="max-width:560px;margin:0 auto">
@@ -567,6 +575,7 @@ const ADMIN_TABS = [
   ['planview', '🗓️', 'Planning overview', null, 'Home', 'owner planning synced read only schedule months december 2075 agent team'],
   ['workplan', '📌', 'Work planning', null, 'Home', 'schedule planning planner tasks check off rules daily weekly agent work google sheets meeting'],
   ['customers', '👥', 'Customers', 'customers_view', 'Customers', 'clients users add renew whatsapp'],
+  ['customer-promotions','📨','Customer Promotions','owner','Customers','trial customer opt-in offers whatsapp email'],
   ['promotion-resellers','📣','Promotion Resellers','pr_view','Reseller','wholesale credit promotions leads whatsapp'],
   ['resellers', '🤝', 'Resellers', 'resellers', 'Customers', 'reseller rsl credits packages rank purchases orders email'],
   ['trialq', '⏳', 'Trial queue', 'customers_view', 'Customers', 'free trial agents claim process pending all agents'],
@@ -732,9 +741,9 @@ async function renderAdmin() {
     else if (t === 'profits') body.innerHTML = await adminProfits(s);
     else if (t === 'stock') body.innerHTML = await adminStock(s);
     else if (t === 'sales') body.innerHTML = await adminSalesPage();
-    else if (t === 'promotion-resellers') {
-      const {openDirectory}=await import('./promotion-directory.js?v=157');
-      await openDirectory(body,{api,modal,closeModal,toast,field,esc,download});
+    else if (t === 'promotion-resellers' || t === 'customer-promotions') {
+      const {openDirectory}=await import('./promotion-directory.js?v=158');
+      await openDirectory(body,{customer:t==='customer-promotions',api,modal,closeModal,toast,field,esc,download});
     }
     else if (t === 'resellers') body.innerHTML = await adminResellerPage();
     else if (t === 'trial') body.innerHTML = (await adminPool()) + adminTrial(s);
@@ -3892,7 +3901,7 @@ async trial(f) {
     const o = formToObj(f);
     const phone = fullPhone(f, 'phone'); const wa2 = o.same ? phone : fullPhone(f, 'whatsapp');
     if (!phone || (!o.same && !wa2)) { $('#trial-err').innerHTML = `<div class="err-box">${t('trial_phone')}</div>`; return; }
-    const body = { name: o.name, email: o.email, phone, whatsapp: wa2, telegram: String(o.telegram || '').trim(), lang: getLang(), appUrl: location.origin + location.pathname.replace(/index\.html$/, '') };
+    const body = { name: o.name, email: o.email, phone, whatsapp: wa2, emailOffers:o.emailOffers===true, whatsappOffers:o.whatsappOffers===true, telegram: String(o.telegram || '').trim(), lang: getLang(), appUrl: location.origin + location.pathname.replace(/index\.html$/, '') };
     if (f.captchaAnswer && f.captchaAnswer.value) { body.captchaAnswer = f.captchaAnswer.value; body.captchaId = f.captchaId ? f.captchaId.value : ''; }
     const btn = f.querySelector('button.primary'); btn.disabled = true;
     try {

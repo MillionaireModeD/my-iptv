@@ -6,7 +6,7 @@ import {
   renderOffer,
   resellerStatuses,
   variables,
-} from './promotion-resellers.js?v=153';
+} from './promotion-resellers.js?v=158';
 
 const sections = [
   'Overview',
@@ -112,8 +112,15 @@ export function csv(rows) {
     [keys, ...rows.map((c) => keys.map((k) => c[k]))].map((r) => r.map(cell).join(',')).join('\r\n')
   );
 }
-export async function openDirectory(root, { api, modal, closeModal, toast, field, esc, download }) {
-  const url = '/api/admin/promotion-resellers';
+export function inquiryFields(text) {
+  const emails = new Set(text.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)||[]);
+  const phones = new Set((text.match(/\+[1-9](?:[ ().-]*\d){7,14}(?!\d)/g)||[]).map(v=>v.replace(/[^+\d]/g,'')));
+  if(emails.size>1 || phones.size>1) throw Error('Use a single customer inquiry with one international number and at most one email.');
+  return {phone:[...phones][0]||'',email:[...emails][0]||''};
+}
+export async function openDirectory(root, { customer=false, api, modal, closeModal, toast, field, esc, download }) {
+  const url = customer ? '/api/admin/customer-promotions' : '/api/admin/promotion-resellers';
+  const tabs=customer ? sections.map(s=>s.replaceAll('Resellers','Customers').replace('Credit Promotion','Subscription Offer')) : sections;
   let d,
     tab = 0,
     filter = {},
@@ -171,7 +178,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
       k,
       conversion ? Math.round((100 * v.filter((h) => h.purchased).length) / v.length) : v.length,
     ]);
-    if (title === 'Reseller growth') list.sort().reverse();
+    if (title.endsWith(' growth')) list.sort().reverse();
     else list.sort((a, b) => b[1] - a[1]);
     const max = conversion ? 100 : Math.max(1, ...list.map((x) => x[1]));
     return card(
@@ -203,7 +210,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
       (tab === 9
         ? '<p class="small muted">Bangkok dates. Status and acceptance use contacts added in the period. Conversion uses confirmed purchases per promotion sent. Sales totals use purchase confirmation dates.</p>' +
           grid(
-            chart('Reseller growth', leads, (x) => bangkok(Date.parse(x.createdAt))) +
+            chart(customer?'Customer growth':'Reseller growth', leads, (x) => bangkok(Date.parse(x.createdAt))) +
               chart('Promotion performance', sends, (x) => x.template) +
               chart('Countries', active, (x) => x.country) +
               chart('IPTV panels', active, (x) => x.panel) +
@@ -284,7 +291,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
               h.name + ' · ' + h.template,
               (h.status==='Removed' ? '' : previous(h)) +
               `<div class="small muted">${esc(h.lead)}<br>${fmt(h.at)} · ${esc(h.channel || 'WhatsApp')} · ${esc(h.agent)} · ${esc(h.country)}</div>
-   <p>${esc(h.status)} · ${h.discount ? esc(h.discount) + '% off' : 'Custom terms'} · ${esc(h.quantity || '—')} credits · ${esc(h.bonus || 0)} bonus</p>
+   <p>${esc(h.status)} · ${h.discount ? esc(h.discount) + '% off' : 'Custom terms'}${customer?'':' · '+esc(h.quantity || '—')+' credits · '+esc(h.bonus || 0)+' bonus'}</p>
    ${esc(h.response || '')}<br>${esc(h.notes || '')}<p>Follow-up ${esc(h.follow || '—')}</p>` +
                 row(
                   (can('status') && h.status !== 'Removed' ? btn('reply', 'Record response', h.id) : '') +
@@ -346,11 +353,11 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
   function channelButtons(c) {
     if (!can('prepare')) return '';
     return sentLog(c) + (c.whatsapp ? btn(available(c,false).length && c.consent === 'Opted in' ? 'prepare' : 'waoffer', 'WhatsApp', c.id, true) : '') +
-      (c.email && !c.emailOut ? btn(available(c,true).length && c.emailAt ? 'mail' : 'emailoffer', 'Credit email', c.id, true) : '');
+      (c.email && !c.emailOut ? btn(available(c,true).length && c.emailAt ? 'mail' : 'emailoffer', (customer?'Email':'Credit email'), c.id, true) : '');
   }
   function previewChannel(contact, email, choice, lang) {
     const offers = d.templates;
-    if (!offers.length) throw Error('No offers available. Ask the owner to add a credit template.');
+    if (!offers.length) throw Error('No offers available. Ask the owner to add an offer template.');
     const t = offers.find(x=>x.id===choice) || offers.find(x=>eligible(x,contact,d.today)) || offers[0];
     const locale = lang && t[lang] && Object.hasOwn(languages,lang) ? lang : 'en';
     const mail = creditMail(t,contact,locale,'preview');
@@ -365,13 +372,13 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
       : !consent ? (can('edit') ? area('When and how they agreed to '+channel+' promotions','proof','',2)+proceed('Confirm '+channel+' opt-in & continue') : 'Ask an editor to record consent.')
       : ready ? btn(email?'mailpreview':'preview','Review before sending',contact.id,true)
       : d.owner && !t.enabled ? proceed('Review offer for approval')
-      : 'Check offer dates and eligible panels in Credit Promotion Templates.';
+      : 'Check offer dates and eligible panels in Templates.';
     const panel=show(channel+' preview · '+esc(contact.name),
       '<p>'+esc(email?contact.email:contact.whatsapp)+'</p>'+
       select('Offer','template',t.id,offers.map(x=>[x.id,x.title+(x.enabled?'':' · inactive')]))+
       select('Language','lang',locale,langOptions.filter(([l])=>l==='en'||t[l]))+
       '<input type="hidden" name="channel" value="'+channel+'">'+
-      (ready ? '' : '<p class="small muted">Sending requires reseller verification, '+channel+' consent and an approved active offer.</p>')+
+      (ready ? '' : '<p class="small muted">Sending requires verification, '+channel+' consent and an approved active offer.</p>')+
       row(next)+(email?'<iframe title="Credit email preview" sandbox="" style="border:0;width:100%;height:48vh"></iframe>':
       '<div style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(mail.message)+'</div>'));
     if(email) panel.querySelector('iframe').srcdoc=mail.html;
@@ -407,6 +414,8 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
       )).join(''))));
   }
   function research() {
+    if(customer) return card('Trial signups','<p>Customers appear here when they choose email or WhatsApp offers on the <a href="/freetrial" target="_blank" rel="noopener">free trial form</a>. Refresh to load new requests. Imported contacts require separate consent.</p>');
+
     const r = d.runs[0];
     return card(
       'Daily research · 09:00 Bangkok',
@@ -424,9 +433,9 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
   }
   function draw() {
     root.innerHTML =
-      `<div class="card"><div class="small muted">RESELLER · v157 · ${d.today} · Asia/Bangkok</div>
-   <h2>${sections[tab]}</h2>${row(sections.map((s, i) => ((i === 9 && !can('stats')) || (i === 7 && !can('prepare')) ? '' : btn('tab', s, i, i === tab))).join(''))}
-   ${row((can('add') ? btn('add', 'Add contact', '', true) + btn('import', 'Manual import') : '') + (can('export') ? btn('export', 'Export CSV') : '') + btn('refresh', 'Refresh'))}</div>` +
+      `<div class="card"><div class="small muted">${customer?"CUSTOMER PROMOTIONS":"RESELLER"} · v158 · ${d.today} · Asia/Bangkok</div>
+   <h2>${tabs[tab]}</h2>${row(tabs.map((s, i) => ((customer && i===10) || (i === 9 && !can('stats')) || (i === 7 && !can('prepare')) ? '' : btn('tab', s, i, i === tab))).join(''))}
+   ${row((can('add') ? btn('add', 'Add contact', '', true) + btn('import', 'Manual import')+(customer?btn('inquiry','Extract from inquiry'):'') : '') + (can('export') ? btn('export', 'Export CSV') : '') + btn('refresh', 'Refresh'))}</div>` +
       (tab === 0
         ? (can('stats') ? report() : '') +
           research() + controls() + readyList() + reviewList() +
@@ -467,8 +476,8 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
 
   function editor(t = {}) {
     show(
-      'Credit promotion',
-      `<div class="grid2">${fields(terms, t)}</div>
+      (customer?'Subscription promotion':'Credit promotion'),
+      `<div class="grid2">${fields(customer?Object.fromEntries(Object.entries(terms).filter(([k])=>!['quantity','bonus'].includes(k))):terms, t)}</div>
    <p class="small muted">Saving resets approval. Include the variables you need in your text.</p>
    <p class="small">${Object.keys(variables({}, {}))
      .map((k) => '[' + k + ']')
@@ -484,7 +493,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
     );
   }
   const sample = {
-    name: '[Reseller Name]',
+    name: customer?'[Customer Name]':'[Reseller Name]',
     country: '[Country]',
     panel: '[Panel Name]',
     whatsapp: '[WhatsApp Number]',
@@ -529,7 +538,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
             const result=await post('verify',{id:k,proof:v.proof});
             lead=result.lead;
           } else if(email ? !c.emailAt : c.consent!=='Opted in') {
-            if(!v.proof?.trim()) throw Error('Record when and how this reseller opted in before continuing.');
+            if(!v.proof?.trim()) throw Error('Record when and how this contact opted in before continuing.');
             await post(email?'emailconsent':'consent',{id:k,proof:v.proof,confirm:true});
           } else {
             const offer=d.templates.find(x=>x.id===v.template);
@@ -564,16 +573,19 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
           return draw();
         case 'export':
           return download(
-            'promotion-resellers-' + d.today + '.csv',
+            (customer?'customer-promotions-':'promotion-resellers-') + d.today + '.csv',
             csv((await post('export')).rows.filter(match)),
             'text/csv;charset=utf-8',
           );
+        case 'inquiry':
+          return show('Customer inquiry',area('Paste a message sent directly to your business. Only the email and phone will be extracted.','text')+btn('extract','Review details','',true));
+        case 'extract':
         case 'add':
         case 'edit':
           return show(
-            c ? 'Edit contact' : 'New reseller',
+            c ? 'Edit contact' : (customer?'New customer':'New reseller'),
             '<div class="grid2">' +
-              fields(labels, c || {}) +
+              fields(customer?{...labels,name:'Customer name',whatsapp:'WhatsApp (+…)'}:labels, c || (a==='extract'?inquiryFields(v.text):{})) +
               '</div>' +
               btn('saveContact', 'Save contact', k, true),
           );
@@ -581,7 +593,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
           return await (k ? save('edit', { id: k, fields: v }) : save('add', { rows: [v] }));
         case 'import':
           return show(
-            'Import business contacts',
+            customer?'Import customer inquiries':'Import business contacts',
             '<p>Paste tab-separated rows from a spreadsheet in this order. No header. Up to 200 rows. Name, international phone and HTTPS source required. All start Pending.</p>' +
               area(
                 'Name · Phone · Source · Country · WhatsApp · Email · Website · Panel · Notes',
@@ -626,7 +638,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
               fmt(c.emailAt) +
               '</p>' +
               area(
-                'When and how the reseller agreed to credit promotion emails',
+                'When and how the contact agreed to promotional emails',
                 'proof',
                 c.emailProof || '',
               ) +
@@ -637,9 +649,9 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
         case 'mail': {
           const choices = available(c,true).map((x) => [x.id, x.title]);
           if (!choices.length)
-            throw Error('No approved offer for this panel. Review Credit Promotion Templates.');
+            throw Error('No approved offer for this panel. Review the offer templates.');
           return show(
-            'Credit email',
+            (customer?'Email':'Credit email'),
             '<p>' +
               esc(c.name) +
               ' · ' +
@@ -657,7 +669,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
             ? creditMail(t, sample, v.lang || 'en', 'preview')
             : await post('mailpreview', { id: k, template: v.template, lang: v.lang });
           const panel = show(
-            'HTML credit email',
+            (customer?'HTML subscription email':'HTML credit email'),
             '<p>' +
               esc(mail.to || 'Sample · no recipient') +
               '</p><strong>' +
@@ -682,7 +694,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
           break;
         }
         case 'mailsend':
-          if (confirm('Send this credit promotion now to ' + c.email + '?')) {
+          if (confirm('Send this promotion now to ' + c.email + '?')) {
             await post('mailsend', { id: k, template: v.template, lang: v.lang, confirm: true });
             closeModal();
             await refresh();
@@ -706,7 +718,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
             h,
           );
         case 'saveResponse':
-          if (confirm('Record this confirmed reseller response?'))
+          if (confirm('Record this confirmed response?'))
             await save('response', { ...v, id: k, confirm: true });
           break;
         case 'optout':
@@ -718,7 +730,7 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
         case 'template':
           return editor(t);
         case 'draft':
-          return alert(renderOffer(v, sample));
+          return alert(renderOffer({...v,customer}, sample));
         case 'translate': {
           const target = k === 'en' ? 'body' : k;
           const text = k === 'en' ? v.fr || v.ar || v.es : v.body;
@@ -817,13 +829,13 @@ export async function openDirectory(root, { api, modal, closeModal, toast, field
           break;
         case 'purchase':
           return show(
-            'Confirmed credit sale',
+            'Confirmed sale',
             field('Amount paid (USD)', 'amount', '') +
               field('Credit cost (USD)', 'cost', '') +
               btn('record', 'Confirm purchase', k, true),
           );
         case 'record':
-          if (confirm('Record this confirmed credit purchase?'))
+          if (confirm('Record this confirmed purchase?'))
             await save('purchase', { ...v, history: k, confirm: true });
           break;
         case 'schedule':

@@ -3221,3 +3221,22 @@ test('all three campaign queues reset at Bangkok midnight and preserve holds',as
   for(const kind of ['renew','trial','expired']) assert.deepEqual(await ids(kind),[]);
  } finally { Date.now=realNow; }
 });
+
+test('trial offer collection is optional, channel-specific and separate from reseller research',async()=>{
+ for (const mode of ['agents','auto']) {
+  const x=setup(), token=await adminToken(x),captured=[];
+  await x.call('PUT','/api/admin/settings',{trial:{mode,enabled:true}},token);
+  const be=createBackend({store:x.store,customerDirectory:{capture:async value=>captured.push(value)},
+    fetchFn:async()=>Response.json({ok:true})});
+  const trial=(n,extra)=>be.handle({method:'POST',path:'/api/trial',query:{},body:{
+     name:'Example '+n,phone:'+1202555010'+n,email:'customer'+n+'@example.org',...extra}});
+  assert.equal((await trial(1,{})).status,200);
+  assert.equal(captured.length,0);
+  const result=await trial(2,{emailOffers:true,whatsappOffers:false});
+  assert.equal(result.status,200,JSON.stringify(result.json));
+  assert.equal(captured.length,1);
+  assert.equal(captured[0].emailOffers,true);
+  assert.equal(captured[0].whatsappOffers,false);
+  assert.equal(captured[0].email,'customer2@example.org');
+ }
+});
