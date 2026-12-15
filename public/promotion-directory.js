@@ -100,8 +100,8 @@ export function metrics(d, period) {
     },
   };
 }
-export function csv(rows) {
-  const keys = ['id', ...Object.keys(labels), 'status', 'consent', 'createdAt', 'last', 'response'];
+export function csv(rows,columns) {
+  const keys = columns || ['id', ...Object.keys(labels), 'status', 'consent', 'createdAt', 'last', 'response'];
   const cell = (v) => {
     let s = String(v ?? '');
     if (/^\s*[=+@-]/.test(s)) s = "'" + s;
@@ -121,6 +121,8 @@ export function inquiryFields(text) {
 export async function openDirectory(root, { customer=false, api, modal, closeModal, toast, field, esc, download }) {
   const url = customer ? '/api/admin/customer-promotions' : '/api/admin/promotion-resellers';
   const tabs=customer ? sections.map(s=>s.replaceAll('Resellers','Customers').replace('Credit Promotion','Subscription Offer')) : sections;
+  if(customer) tabs[10]='Potential customers';
+  let page=0;
   let d,
     tab = 0,
     filter = {},
@@ -413,8 +415,32 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
         row(btn('verify','Verify & add',c.id,true)+btn('dismiss','Remove',c.id))
       )).join(''))));
   }
+  function prospectMatch(x){
+    const q=(filter.query||'').trim().toLowerCase();
+    return (!filter.group || x.status===filter.group) &&
+      [x.name,x.email,x.email2,x.phone,x.whatsapp,x.country].join(' ').toLowerCase().includes(q);
+  }
+  function prospects(){
+    const rows=(d.prospects||[]).filter(prospectMatch);
+    const count=Math.max(1,Math.ceil(rows.length/24));
+    page=Math.max(0,Math.min(page,count-1));
+    return card('Potential customers · '+rows.length,
+      '<p>From Customers and pending trial requests. Already listed, duplicate and suppressed contacts are excluded. Review only. Marketing consent is not recorded.</p>'+
+      '<form data-filter>'+field('Search name, email, phone or country','query',filter.query||'')+
+      select('Account type','group',filter.group||'',[['','All types'],...['Trial inquiry','Trial','Expired','Active','Other'].map(k=>[k,k])])+
+      row(btn('filter','Search','',true)+btn('reset','Reset')+btn('reviewexport','Export filtered CSV'))+'</form>'+
+      row((page?btn('page','Previous',page-1):'')+'Page '+(page+1)+' of '+count+(page+1<count?btn('page','Next',page+1):''))+
+      grid(rows.slice(page*24,page*24+24).map(x=>card(x.name||'Unnamed contact',
+        '<span class="pill">'+esc(x.status)+'</span><p>'+esc(x.country||'')+'</p>'+
+        'Email · '+esc([x.email,x.email2].filter(Boolean).join(' / ')||'—')+
+        '<br>Phone · '+esc(x.phone||'—')+'<br>WhatsApp · '+esc(x.whatsapp||'—')+
+        (x.expires?'<br>Expiry · '+esc(fmt(Date.parse(x.expires))):'')+
+        row(btn('reviewcontact','Review contact',d.prospects.indexOf(x))))).join('')||empty));
+  }
   function research() {
-    if(customer) return card('Collect customer requests',
+    if(customer) return card('Potential customers · '+(d.prospects||[]).length,
+      '<p>Customer and trial records without recorded promotion consent.</p>'+btn('tab','View potential customers',10,true))+
+      card('Collect customer requests',
       '<p>Share an offer link or use the <a href="/freetrial" target="_blank" rel="noopener">free trial form</a>. Refresh to see new opt-ins. The link identifies the source, not the visitor’s identity.</p>'+
       row(['facebook','instagram','google','tiktok','whatsapp','telegram'].map(p=>btn('copyoffers','Copy '+p+' link',p)).join(''))+
       '<a href="/offers" target="_blank" rel="noopener">Open signup page</a>');
@@ -436,10 +462,10 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
   }
   function draw() {
     root.innerHTML =
-      `<div class="card"><div class="small muted">${customer?"CUSTOMER PROMOTIONS":"RESELLER"} · v159 · ${d.today} · Asia/Bangkok</div>
-   <h2>${tabs[tab]}</h2>${row(tabs.map((s, i) => ((customer && i===10) || (i === 9 && !can('stats')) || (i === 7 && !can('prepare')) ? '' : btn('tab', s, i, i === tab))).join(''))}
-   ${row((can('add') ? btn('add', 'Add contact', '', true) + btn('import', 'Manual import')+(customer?btn('inquiry','Extract from inquiry'):'') : '') + (can('export') ? btn('export', 'Export CSV') : '') + btn('refresh', 'Refresh'))}</div>` +
-      (tab === 0
+      `<div class="card"><div class="small muted">${customer?"CUSTOMER PROMOTIONS":"RESELLER"} · v160 · ${d.today} · Asia/Bangkok</div>
+   <h2>${tabs[tab]}</h2>${row(tabs.map((s, i) => ((i === 9 && !can('stats')) || (i === 7 && !can('prepare')) ? '' : btn('tab', s, i, i === tab))).join(''))}
+   ${row((can('add') ? btn('add', 'Add contact', '', true) + btn('import', 'Manual import')+(customer?btn('inquiry','Extract from inquiry'):'') : '') + (can('export') && (!customer || tab!==10) ? btn('export', 'Export CSV') : '') + btn('refresh', 'Refresh'))}</div>` +
+      (customer && tab===10 ? prospects() : tab === 0
         ? (can('stats') ? report() : '') +
           research() + controls() + readyList() + reviewList() +
           card('All active contacts',entries()) +
@@ -559,7 +585,19 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
         case 'waoffer':
         case 'emailoffer':
           return previewChannel(c || d.reviews.find(x=>x.id===k),a==='emailoffer');
+        case 'page':
+          page=Number(k);return draw();
+        case 'reviewexport':
+          return download('customer-review-'+d.today+'.csv',csv((await post('reviewexport')).rows.filter(prospectMatch),
+            ['name','email','email2','phone','whatsapp','country','status','expires','source','consent']),'text/csv;charset=utf-8');
+        case 'reviewcontact': {
+          const x=d.prospects[Number(k)];
+          return show('Review customer','<p>Saving creates a Pending contact. Record permission separately for each channel before sending.</p>'+
+            fields({...labels,name:'Customer name',whatsapp:'WhatsApp (+…)'},{...x,phone:x.phone||x.whatsapp,notes:'Customer record · '+x.status})+
+            btn('saveContact','Add as pending','',true));
+        }
         case 'tab':
+          page=0;
           tab = +k;
           filter = {};
           return draw();
@@ -569,9 +607,11 @@ export async function openDirectory(root, { customer=false, api, modal, closeMod
         case 'refresh':
           return await refresh();
         case 'filter':
+          page=0;
           filter = v;
           return draw();
         case 'reset':
+          page=0;
           filter = {};
           return draw();
         case 'export':

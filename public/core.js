@@ -2016,6 +2016,30 @@ export function renderCampaign(s, campaign, person = null, part = 'all') {
   };
 }
 
+// Project only customer-facing fields before passing records to the promotion directory.
+export function customerReviewRows(customers, requests, bad, now=Date.now()) {
+  const phone=v=>typeof v==='string' && /^\+?[0-9 ().-]+$/.test(v) &&
+    /^\d{7,15}$/.test(v.replace(/\D/g,'')) ? v.trim() : '';
+  const email=v=>v && cleanEmail(v)===String(v).trim().toLowerCase()?cleanEmail(v):'';
+  const rows=[];
+  function project(c,request){
+    if(c.rsOrder || !c.id || (request && (c.status!=='pending'||c.customerId)))return;
+    const addresses=[email(c.email),email(c.email2)].filter(Boolean);
+    const blocked=!!(c.unsub || c.emailBad || c.status==='disabled' || addresses.some(x=>bad[x]));
+    const expiry=+c.expiresAt;
+    const status=request?'Trial inquiry':c.isTrial?'Trial':c.noExpiry?'Active':
+      expiry>0?(expiry>now?'Active':'Expired'):'Other';
+    rows.push({name:String(c.name||'').slice(0,150),email:addresses[0]||'',email2:addresses[1]||'',
+      phone:phone(c.phone),whatsapp:phone(c.whatsapp),country:String(c.country||'').slice(0,80),
+      source:request?'https://intproto-tv.store/freetrial':'https://intproto-tv.store/intprototv?tab=customers',
+      status,blocked,expires:!request&&!c.noExpiry&&expiry>0&&expiry<8.64e15?new Date(expiry).toISOString():'',
+      consent:'Not recorded'});
+  }
+  customers.forEach(c=>project(c,false));
+  requests.forEach(c=>project(c,true));
+  return rows;
+}
+
 export function createBackend({ directory, customerDirectory, researchNow, translateOffer, production = false, ledger, store, fetchFn, cacheMs = 0, mode = 'server' }) {
   let sCache = null, sAt = 0;
   const aiPhotoQuotaQueues = new Map();
@@ -4139,7 +4163,12 @@ export function createBackend({ directory, customerDirectory, researchNow, trans
         const user={actor:actorName,userId:ses.id,owner:isOwner,rights:Object.keys(promotionPermissions).filter(k=>can('pr_'+k))};
         let result;
         if(customer && action==='research')return err(400,'Only direct requests are supported');
-        if (['translate','research'].includes(action)) {
+        if(customer && ['read','reviewexport'].includes(action)){
+          const [customers,requests,bad]=await Promise.all([getCustomers(),store.get('trialqueue'),getBad()]);
+          const candidates=customerReviewRows(customers,requests||[],bad);
+          result=await targetDirectory.execute(user,{action:'read'},{customer:true,candidates});
+          if(action==='reviewexport') result={rows:result.prospects};
+        } else if (['translate','research'].includes(action)) {
           if (!isOwner) return err(403,'Owner only');
           try { result=action==='translate'?await translateOffer(s.ai,body):await researchNow(); }
           catch(e){return err(502,e.message)}

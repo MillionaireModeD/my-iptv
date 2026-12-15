@@ -579,3 +579,19 @@ export function captureInterest(d,input) {
   }
   return true;
 }
+
+export function filterProspects(d,rows){
+  const key=v=>v.includes('@')?v.toLowerCase():v.replace(/\D/g,'');
+  const keys=x=>[...phones(x),x.email2].filter(Boolean).map(key).filter(Boolean);
+  const seen=new Set(d.leads.flatMap(keys));
+  for(const row of rows) if(row.blocked) for(const k of keys(row))seen.add(k);
+  const results=[];
+  for(const {blocked,...row} of rows){
+    const ids=keys(row);
+    if(blocked || !ids.length || ids.some(k=>seen.has(k)))continue;
+    ids.forEach(k=>seen.add(k));
+    results.push(row);
+  }
+  const priority=['Trial inquiry','Trial','Expired','Active','Other'];
+  return results.sort((a,b)=>priority.indexOf(a.status)-priority.indexOf(b.status));
+}

@@ -31,3 +31,30 @@ test('customer requests keep separate channel permissions, approval, suppression
  assert.throws(()=>call('mailpreview',{id:d.leads[1].id}));
  assert.match(call('open',{id:d.leads[1].id}).url,/wa.me/);
 });
+
+import {customerReviewRows} from '../public/core.js';
+import {filterProspects} from '../worker/promotions.js';
+test('owner review projects only contact fields and suppresses duplicates across sources',()=>{
+ const d=initialPromotions();
+ const customers=[
+ {id:'1',name:'Trial',phone:'+1 202 555 0100',email:'A@example.org',loginPassword:'secret',passwordHash:'secret',lineUsername:'secret',note:'secret',isTrial:true},
+ {id:'2',phone:'+12025550100'},
+ {id:'3',email:'blocked@example.org'},
+ {id:'4',email2:'blocked@example.org',unsub:true},
+ {id:'5',whatsapp:'+12025550101'},
+ {id:'6',email:'bounced@example.org'},
+ {id:'7',phone:'+12025550103',status:'disabled'},
+ {id:'8',email:'expired@example.org',expiresAt:10},
+ {id:'9',name:'Paid',phone:'+12025550105',expiresAt:50000}
+ ];
+ d.leads.push({status:'Removed',aliases:['+12025550101']});
+ const prospects=filterProspects(d,customerReviewRows(customers,[
+  {id:'t',name:'New inquiry',status:'pending',phone:'+12025550102'},
+  {id:'done',status:'done',phone:'+12025550104'}
+ ],{'bounced@example.org':true},1000));
+ assert.deepEqual(prospects.map(p=>p.status),['Trial inquiry','Trial','Expired','Active']);
+ assert.equal(prospects[1].email,'a@example.org');
+ assert.ok(!JSON.stringify(prospects).includes('secret'));
+ assert.ok(prospects.every(p=>p.consent==='Not recorded'));
+ assert.equal(d.leads.length,1);
+});

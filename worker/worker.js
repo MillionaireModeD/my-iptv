@@ -249,7 +249,7 @@ export class CampaignLedger extends DurableObject {
 }
 
 import {initialPromotions,bangkok} from '../public/promotion-resellers.js';
-import {customerOffers,captureInterest,operate,installPanelOffers,stageReviews,addContacts,finishEmail,unsubscribeCredit} from './promotions.js';
+import {filterProspects,customerOffers,captureInterest,operate,installPanelOffers,stageReviews,addContacts,finishEmail,unsubscribeCredit} from './promotions.js';
 import {discover,translate,supportsSearch,directoryDiscovery} from './research.js';
 
 // All reads and writes for one directory are synchronous SQL transactions.
@@ -295,6 +295,7 @@ export class PromotionDirectory extends DurableObject {
       customerOffers(d);
       let result;
       try{result=operate(d,user,body)}catch(e){return {error:e.message}}
+      if(body.action==='read' && catalog.candidates) result.prospects=filterProspects(d,catalog.candidates);
       if(before!==d.revision)this.save(d);
       return result;
     }

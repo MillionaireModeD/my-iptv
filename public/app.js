@@ -1,4 +1,4 @@
-import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=159';
+import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=160';
 import { loadLogos, logosReady, findLogo } from './logos.js?v=83';
 import { siteHtml, ensureSiteLang } from './site.js?v=159';
 import { ic } from './icons.js?v=102';
@@ -765,7 +765,7 @@ async function renderAdmin() {
     else if (t === 'stock') body.innerHTML = await adminStock(s);
     else if (t === 'sales') body.innerHTML = await adminSalesPage();
     else if (t === 'promotion-resellers' || t === 'customer-promotions') {
-      const {openDirectory}=await import('./promotion-directory.js?v=159');
+      const {openDirectory}=await import('./promotion-directory.js?v=160');
       await openDirectory(body,{customer:t==='customer-promotions',api,modal,closeModal,toast,field,esc,download});
     }
     else if (t === 'resellers') body.innerHTML = await adminResellerPage();
