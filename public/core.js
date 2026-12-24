@@ -2028,6 +2028,43 @@ export function renderCampaign(s, campaign, person = null, part = 'all') {
   };
 }
 
+function nlGroup(list, grp, warnDays, requireEmail = true) {
+  const now = Date.now();
+  return list.filter((c) => {
+    if ((requireEmail && !cleanEmail(c.email)) || c.unsub || c.rsOrder) return false;
+    const exp = c.expiresAt < now; const disabled = c.status === 'disabled';
+    if (grp === 'all') return true;
+    if (grp === 'paying') return !c.isTrial && !disabled;
+    if (grp === 'active') return !exp && !disabled && !c.isTrial;
+    if (grp === 'expiring') return !exp && !disabled && c.expiresAt - now <= (warnDays || 7) * DAYMS;
+    if (grp === 'expired') return exp && !c.isTrial;
+    if (grp === 'trial') return !!c.isTrial;
+    return false;
+  });
+}
+
+// Promotions hub: derive the push recipients from the same audience rules as email,
+// without requiring an email address on a customer who already has a push device.
+// "All" here means all customers, not the separate reseller or team audiences.
+export function campaignNotificationRecipients(audience, customers, resellers, managers, warnDays) {
+  if (audience === 'resellers') return resellers.filter((r) => r.id && r.status !== 'paused' && !r.unsub).map((r) => 'r:' + r.id);
+  if (audience === 'managers') return managers.filter((m) => m.id && m.status !== 'disabled' && !m.unsub).map((m) => 'm:' + m.id);
+  if (!PROMO_AUDIENCES.includes(audience)) return [];
+  return nlGroup(customers, audience, warnDays, false).filter((c) => c.id && c.status !== 'disabled').map((c) => 'c:' + c.id);
+}
+
+// Render the tap destination, not HTML-escaped email markup. Existing Christmas
+// drafts copied the old default {trial}; their offer CTA should open Support.
+export function campaignNotificationUrl(s, campaign) {
+  const site = String(s.email?.appUrl || 'https://intproto-tv.store').replace(/\/+$/, '');
+  const isChristmas = ['christmas-20-special', 'christmas-20-renewal', 'christmas-30-exclusive', 'christmas-30-mega'].includes(campaign.templateId);
+  let link = String(campaign.link || '').trim();
+  if (isChristmas && (!link || link === '{trial}')) link = '{support}';
+  link = link.replace(/\{(trial|support)\}/g, (_, k) => site + (k === 'trial' ? '/freetrial' : '/support'));
+  if (link && !/[{}\s\\]/.test(link) && (/^https?:\/\/[^/]+/i.test(link) || /^\/(?!\/)/.test(link))) return link;
+  return campaign.audience === 'resellers' ? '/rsl?tab=buy' : campaign.audience === 'managers' ? '/intprototv' : '/?tab=account&go=packages';
+}
+
 // Project only customer-facing fields before passing records to the promotion directory.
 export function organicContacts(leads,existing,bad={}) {
   const keys=c=>[cleanEmail(c.email),cleanEmail(c.email2),...[c.phone,c.whatsapp].map(v=>String(v||'').replace(/\D/g,''))].filter(Boolean);
@@ -2186,20 +2223,6 @@ export function createBackend({ directory, customerDirectory, researchNow, trans
   }
   const unsubSig = async (s, id) => (await hmac(s.security.proxySecret, 'unsub:' + id)).slice(0, 16);
   const unsubUrl = async (s, c, appUrl) => `${String(s.email.appUrl || appUrl || '').replace(/\/+$/, '')}/#unsub=${c.id}.${await unsubSig(s, c.id)}`;
-  function nlGroup(list, grp, warnDays) {
-    const now = Date.now();
-    return list.filter((c) => {
-      if (!cleanEmail(c.email) || c.unsub || c.rsOrder) return false;
-      const exp = c.expiresAt < now; const disabled = c.status === 'disabled';
-      if (grp === 'all') return true;
-      if (grp === 'paying') return !c.isTrial && !disabled;
-      if (grp === 'active') return !exp && !disabled && !c.isTrial;
-      if (grp === 'expiring') return !exp && !disabled && c.expiresAt - now <= (warnDays || 7) * DAYMS;
-      if (grp === 'expired') return exp && !c.isTrial;
-      if (grp === 'trial') return !!c.isTrial;
-      return false;
-    });
-  }
   async function saveSettings(s) { await store.put('settings', s); applyMailTexts(s.mailTexts); setMailLang(s.email.lang); sCache = s; sAt = Date.now(); }
   const getCustomers = async () => (await store.get('customers')) || [];
   const markSent = (c, k) => { c.contact = { ...(c.contact || {}), [k]: Date.now() }; }; // the ✓ Sent mark (shown for 24 hours)
@@ -3129,9 +3152,16 @@ export function createBackend({ directory, customerDirectory, researchNow, trans
     }
     if (c.channels.includes('notification')) {
       const r = renderCampaign(s, c, null);
-      const aud = audience === 'resellers' ? 'resellers' : audience === 'trial' ? 'trials' : (audience === 'expired' ? 'auto' : 'all');
-      const push = await sendPromo(s, aud, { title: r.notifTitle, body: r.notifBody, url: c.link || undefined });
-      out.devices = push.devices;
+      const targetIds = new Set(campaignNotificationRecipients(audience, list,
+        audience === 'resellers' ? await getResellers() : [],
+        audience === 'managers' ? await getTeam() : [], warn));
+      const subscribed = new Set((await getSubs()).map((sub) => sub.who));
+      const url = campaignNotificationUrl(s, c);
+      for (const who of targetIds) {
+        if (!subscribed.has(who)) continue;
+        const push = await pushTo(s, who, { title: r.notifTitle, body: r.notifBody, url, tag: 'promo', urgent: false });
+        out.devices += push.devices;
+      }
     }
     if (c.channels.includes('telegram')) {
       const ch = String(s.branding?.telegramChannel || '').trim().replace(/^https?:\/\/t\.me\//i, '').replace(/^@/, '');
