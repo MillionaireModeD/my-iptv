@@ -1,5 +1,5 @@
 // Small service worker: offline-first for the shell so the app always opens instantly.
-const CACHE = 'iptv-shell-v161';
+const CACHE = 'iptv-shell-v162';
 const SHELL = ['/', '/styles.css', '/app.js', '/promotion-resellers.js', '/promotion-directory.js', '/core.js', '/timezones.js', '/ui-controls.js', '/growth.js', '/i18n.js', '/lang-data.js', '/lang.js', '/translator.js', '/logos.js', '/site.js', '/icons.js', '/m3u.js', '/manifest.json', '/icon-192.png', '/logo.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('iptv-shell-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -8,7 +8,32 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/') || u.pathname === '/proxy' || u.pathname.startsWith('/apk') || u.pathname === '/tv') return;
   // Network-first with instant fallback to the cached shell — prevents both stalls and stale shells.
   e.respondWith(
-    fetch(e.request, { cache: 'no-cache' }).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {}); return r; }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('/')))
+    (async () => {
+      const launch = e.request.mode === 'navigate' &&
+        ['/', '/app', '/intprototv', '/index.html'].includes(u.pathname);
+      const fallback = async () => {
+        const cache = await caches.open(CACHE);
+        const saved = await cache.match(e.request, { ignoreSearch: true });
+        return saved?.ok ? saved : launch ? cache.match('/') : undefined;
+      };
+      let response;
+      try {
+        response = await fetch(e.request, { cache: 'no-cache' });
+      } catch (error) {
+        const saved = await fallback().catch(() => null);
+        if (saved) return saved;
+        throw error;
+      }
+      if (!response.ok) {
+        if (launch && (response.status === 404 || response.status >= 500)) {
+          return (await fallback().catch(() => null)) || response;
+        }
+        return response;
+      }
+      const copy = response.clone();
+      caches.open(CACHE).then(cache => cache.put(e.request, copy)).catch(() => {});
+      return response;
+    })()
   );
 });
 
