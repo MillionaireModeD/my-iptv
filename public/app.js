@@ -1,4 +1,4 @@
-import { createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=161';
+import { customerConns, createBackend, holidayCalendar, parseLineLink, parseResellerText, parseOrderNo, orderCompare, orderDevices, orderAt, orderRanks, txTime, sortTxNewest, applyTransactionInput, migrateLegacyTransactions, bankPayoutNote, normalizePayoutDays, formatExactTime, balanceTxLink, IBO_PLAYERS, SCHEDULE_PRESETS } from './core.js?v=161';
 import { loadLogos, logosReady, findLogo } from './logos.js?v=83';
 import { siteHtml, ensureSiteLang } from './site.js?v=159';
 import { ic } from './icons.js?v=102';
@@ -1723,6 +1723,7 @@ function connRead(f) {
 // 🧾 WLF-045 · 4 devices (devices WLF-045-01 … -04 in the tooltip)
 const orderChip = (c) => { if (!String(c.orderNo || '').trim()) return ''; const o = parseOrderNo(c.orderNo); const dv = orderDevices(c); return ` <span class="tagp" title="${esc(['Order ' + o.raw + (orderAt(c) ? ' · ' + fmtDate(orderAt(c)) : ''), ...(dv.length > 1 ? dv : [])].join('\n'))}">🧾 ${esc(dv.length > 1 && o.num !== null && !o.sub ? o.main : o.raw)}${dv.length > 1 ? ` · ${dv.length} devices` : ''}</span>`; };
 const connChip = (c) => (c.lines || []).length ? ` <span class="pill st-open" title="${esc([connName(c.lineType), ...(c.lines || []).map((x) => (x.label ? x.label + ': ' : '') + connName(x.type))].join(' · '))}">📡 ${(c.lines || []).length + 1} lines · ${connTotal(c)} devices</span>` : '';
+const loginLinesText = (c) => customerConns(c, state.admin.settings).map((x,i) => ['📡 Connection '+(i+1)+(x.label?' · '+x.label:''), x.typeName+' · '+x.devices+' device(s)', x.u?'Username: '+x.u:'', x.p?'Password: '+x.p:'', x.dns?'DNS: '+x.dns:'', x.m3u?'M3U: '+x.m3u:''].filter(Boolean).join('\n')).join('\n\n');
 const connTotal = (c) => Math.max(1, Number(c.connections) || 1) + (c.lines || []).reduce((a, x) => a + (Number(x.devices) || 1), 0);
 
 function customerForm(c) {
@@ -3691,7 +3692,7 @@ renew: async (el) => {
 'copy-login': async (el) => {
     const c = state.admin.customers.find((x) => x.id === el.dataset.id);
     const b = state.config.branding;
-    const text = `${b.appName}\n🌐 ${location.origin}\n👤 Username: ${c.username}\n📅 Expires: ${(c.noExpiry ? '♾ No end date' : fmtDate(c.expiresAt))}\n(Password as given when the account was created)`;
+    const text = `${b.appName}\n🌐 ${location.origin}\n👤 Username: ${c.username}\n📅 Expires: ${(c.noExpiry ? '♾ No end date' : fmtDate(c.expiresAt))}\n(Password as given when the account was created)\n\n${loginLinesText(c)}`;
     try { await navigator.clipboard.writeText(text); toast(t('loginDetailsCopied')); } catch { prompt('Copy:', text); }
   },
 'export-xlsx': async () => {
@@ -4008,7 +4009,7 @@ async tx(f) {
         if (r.mail) toast(r.mail.ok ? `Login emailed to ${o.email} ✓` : 'Email failed: ' + (r.mail.error || ''), !r.mail.ok);
         if (r.duplicates?.length) toast(`⚠️ Same details as: ${r.duplicates.slice(0, 3).map((x) => `${x.name} (${x.username}, ${x.why.join('+')})`).join('; ')}`, true);
         const b = state.config.branding; o.username = r.customer.username || o.username; if (!o.password) o.password = r.customer.linePassword || '';
-        const text = `${b.appName}\n🌐 ${location.origin}\n👤 Username: ${o.username}\n🔑 Password: ${o.password}\n📅 Expires: ${fmtDate(r.customer.expiresAt)}`;
+        const text = `${b.appName}\n🌐 ${location.origin}\n👤 Username: ${o.username}\n🔑 Password: ${o.password}\n📅 Expires: ${fmtDate(r.customer.expiresAt)}\n\n${loginLinesText(r.customer)}`;
         closeModal();
         modal('Customer created 🎉', `${panelNote ? `<div class="notice warning">⚠️ The customer is saved, but <b>the panel did not create the line</b>: ${esc(panelNote)}<br>Create the line on your panel, then tap Edit on this customer and paste its M3U link.</div>` : ''}<p class="muted">Send these login details to your customer:</p><div class="code" id="newlogin">${esc(text)}</div><div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn primary" data-act="copy-new">📋 Copy</button></div>${r.iboOffer ? `<div class="notice" style="margin-top:12px">📺 The IBO Player offer was emailed. Send it on WhatsApp too:<div class="row" style="margin-top:8px">${iboOfferBtn(r.customer.id)}</div></div>` : ''}`);
         actions['copy-new'] = async () => { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { prompt('Copy:', text); } };
