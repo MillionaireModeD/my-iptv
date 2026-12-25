@@ -1738,6 +1738,7 @@ function customerForm(c) {
 
     ${c.pendingLine ? `<div class="notice warning">⏳ This trial is waiting for a line. Paste the M3U link from your panel below and save: the trial starts and the login email is sent.</div>` : ''}
     ${field('M3U link from your panel (optional)', 'm3u', '', { ph: 'http://your-dns.com:8080/get.php?username=…&password=…&type=m3u_plus', attrs: 'autocapitalize="none" spellcheck="false" dir="ltr" data-input="m3u-paste"', help: 'Paste the line link and the username, password and server are filled in for you.' })}
+    <div class="row" style="flex-wrap:wrap;margin:0 0 12px"><button type="button" class="btn primary" data-act="conn-add">＋ Add another M3U line</button><span class="small muted">Up to 21 lines per customer, including the main line. Existing lines are kept unless removed.</span></div>
     <div class="grid2">${field('Customer name', 'name', c.name || '', { attrs: 'required' })}${field('Email', 'email', c.email || '', { type: 'email', attrs: 'autocapitalize="none"' })}</div>
     <div class="grid2">${field('Secondary email', 'email2', c.email2 || '', { type: 'email', attrs: 'autocapitalize="none"', ph: 'Backup/reminder address' })}</div>
     <div class="grid2">${phoneField('Phone (with country code)', 'phone', false, c.phone || '', c.id ? custCC(c) : '')}${phoneField('WhatsApp (leave empty if the same)', 'whatsapp', false, c.whatsapp && c.whatsapp !== c.phone ? c.whatsapp : '', c.id ? custCC(c) : '')}</div>
@@ -1756,7 +1757,7 @@ function customerForm(c) {
     <p class="small muted" style="margin:0 0 6px">Connection 1 is the line above. Add one more for each extra line the customer has (for example a 4-device subscription with separate lines). Everything shows on the customer's /profile page and in the line email.</p>
     <div class="grid2">${field('Connection 1 type', 'lineType', c.lineType || 'xtream1', { type: 'select', options: CONN_UI })}${field('Connection 1 devices', 'connections', c.connections || 1, { type: 'number', attrs: 'min="1" max="50"' })}</div>
     <div id="conn-list">${(c.lines || []).map((x, i) => connRow(x, i + 2)).join('')}</div>
-    <button type="button" class="btn sm" data-act="conn-add" style="margin:2px 0 12px">＋ Add a connection</button>
+    <button type="button" class="btn sm" data-act="conn-add" style="margin:2px 0 12px">＋ Add another M3U line</button>
     <h3 style="margin-top:6px">Subscription</h3>
     <div class="grid2">${field('Plan', 'planId', c.planId, { type: 'select', options: planOpts })}<div class="field"><span>Devices in total</span><b id="conn-total" style="display:block;padding:10px 0">${connTotal(c)}</b></div></div>
     <div class="grid2">${field('Start date', 'startAt', isoDay(c.startAt || Date.now()), { type: 'date' })}${field('Expiry date', 'expiresAt', c.expiresAt ? isoDay(c.expiresAt) : '', { type: 'date', attrs: c.expiresAt ? `data-ms="${c.expiresAt}"` : '', help: isNew ? 'Leave empty to calculate from the plan.' : c.isTrial && c.state !== 'expired' ? `Trial ends ${fmtDT(c.expiresAt)} (${c.hoursLeft} h left). Change the date only to give more days.` : `Ends ${fmtDT(c.expiresAt)}` })}</div>
@@ -3319,7 +3320,7 @@ const actions = {
       <form data-form="rsl-order" data-id="${esc(x.id)}">${d.payMethods.length ? `<div class="field"><span>${esc(t('rsl_payHow'))}</span>${d.payMethods.map((m, i) => `<label class="list-item" style="cursor:pointer"><input type="radio" name="method" value="${esc(m)}" ${i ? '' : 'checked'}> ${esc(m)}</label>`).join('')}</div>` : ''}
       ${field(t('rsl_note'), 'note', '', { ph: t('rsl_notePh') })}<p class="small muted">${esc(t('rsl_payInfo'))}</p>
       <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-act="close-modal">${esc(t('cancel'))}</button><button class="btn primary">${esc(t('rsl_sendOrder'))}</button></div></form>`); },
-  'conn-add': () => { const l = $('#conn-list'); if (!l) return; l.insertAdjacentHTML('beforeend', connRow({})); connNumber(); l.lastElementChild.querySelector('[data-cn="m3u"]')?.focus(); },
+  'conn-add': () => { const l = $('#conn-list'); if (!l) return; if (l.querySelectorAll('.conn-row').length >= 20) return toast('Maximum 21 lines per customer (including the main line).', true); l.insertAdjacentHTML('beforeend', connRow({})); connNumber(); l.lastElementChild.querySelector('[data-cn="m3u"]')?.focus(); },
   'conn-del': (el) => { const r = el.closest('.conn-row'); const f = r?.closest('form'); r?.remove(); connNumber(); const t = $('#conn-total'); if (t && f) t.textContent = (Number(f.connections?.value) || 1) + connRead(f).reduce((a, x) => a + x.devices, 0); },
   'nl-open': async () => {
     const st = await api('GET', '/api/admin/newsletter'); const s = state.admin.settings;
