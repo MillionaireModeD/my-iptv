@@ -1545,6 +1545,14 @@ export function trialWaitEmail(s, c, password, appUrl) {
   const camp = { split: false, lang, badge: '🎁 Free trial', content: { all: { subject: f(L.s), title: L.t, body: f(L.b) + '\n\n' + appLinksText(site, lang), button: L.btn } }, link: site + '/app' };
   return newsletterEmail(s, c, camp, appUrl, '');
 }
+// Keep start and end dates distinct; never infer an expiry from a start date.
+export function subscriptionDates(c, lang, now = Date.now()) {
+  const labels = ({fr:['Début de l’abonnement','Fin de l’abonnement','Sans expiration','Actif','Expiré','À vérifier','Statut'],ar:['بداية الاشتراك','انتهاء الاشتراك','بدون انتهاء','نشط','منتهي','يحتاج إلى التحقق','الحالة'],es:['Inicio de suscripción','Fin de suscripción','Sin vencimiento','Activo','Vencido','Por verificar','Estado'],de:['Abonnementbeginn','Abonnementende','Unbefristet','Aktiv','Abgelaufen','Zu prüfen','Status'],it:['Inizio abbonamento','Fine abbonamento','Senza scadenza','Attivo','Scaduto','Da verificare','Stato']})[lang] || ['Subscription start date','Subscription expiration date','No expiration','Active','Expired','Needs verification','Status'];
+  const valid = v => Number.isFinite(Number(v)) && Number(v)>0;
+  const fmt = v => valid(v) ? new Date(Number(v)).toLocaleString(langLocale(lang), {dateStyle:'long',timeStyle:'short',timeZone:'UTC'})+' UTC' : labels[5];
+  const suspect = !valid(c.expiresAt) || (valid(c.startAt) && Number(c.expiresAt)<=Number(c.startAt));
+  return {start:fmt(c.startAt), end:c.noExpiry?labels[2]:suspect?labels[5]:fmt(c.expiresAt), status:c.status==='disabled'?labels[5]:c.noExpiry?labels[3]:suspect?labels[5]:Number(c.expiresAt)>now?labels[3]:labels[4], labels};
+}
 export function accessEmail(s, c, password, kind, appUrl) {
   const lang = ml(c); const L = AM[lang] || AM.en; const e = escHtml;
   const app = s.branding.appName || 'IPTV';
@@ -1555,7 +1563,7 @@ export function accessEmail(s, c, password, kind, appUrl) {
   const u = c.lineUsername || c.username, p = c.linePassword || password;
   const q = `username=${encodeURIComponent(u)}&password=${encodeURIComponent(p)}`;
   const m3u = String(c.m3u || '').trim() ? [String(c.m3u).trim()] : (dns ? [`${dns}/get.php?${q}&type=m3u_plus&output=ts`, `${dns}/get.php?${q}&type=m3u_plus&output=m3u8`] : []);
-  const date = new Date(c.expiresAt).toLocaleString(langLocale(lang), { dateStyle: 'long', timeStyle: 'short' });
+  const dates = subscriptionDates(c, lang); const date = dates.end;
   const trial = kind === 'trial';
   const others = customerConns(c, s).filter((x) => !x.main);
   const extraHtml = () => others.length ? `<tr><td class="mobile-pad" style="padding:0 40px 24px"><table border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden"><tr><td style="padding:20px 24px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;text-align:${align}"><h2 style="margin:0;font-size:17px;font-weight:700;color:#0f172a">📡 ${tx(lang, 'otherConns')}</h2><p style="margin:6px 0 0;font-size:13px;color:#475569;line-height:1.5">${tx(lang, 'otherSub')}</p></td></tr>${others.map((x, i) => `<tr><td style="padding:16px 24px;border-bottom:1px solid #e2e8f0;text-align:${align}"><div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:6px">${tx(lang, 'conn')} ${i + 2}${x.label ? ' · ' + e(x.label) : ''} <span style="display:inline-block;background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:700;padding:2px 8px;border-radius:50px">${e(x.typeName)}</span> <span style="font-size:12px;color:#64748b;font-weight:600">${x.devices} ${tx(lang, 'devs')}</span></div><table border="0" cellpadding="0" cellspacing="0" width="100%">${x.u ? row(L.user, e(x.u)) + row(L.pass, e(x.p)) : ''}${x.dns && x.u ? row(L.dns, `<a href="${e(x.dns)}" style="color:${P};text-decoration:none;font-size:14px">${e(x.dns)}</a>`) : ''}</table>${x.m3u ? `<div dir="ltr" style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-top:10px;font-family:'Courier New',Courier,monospace;font-size:12px;line-height:1.5;color:#0369a1;word-break:break-all;text-align:left"><b style="color:#64748b">M3U</b><br><a href="${e(x.m3u)}" style="color:#0369a1;text-decoration:none">${e(x.m3u)}</a></div>` : ''}</td></tr>`).join('')}</table></td></tr>` : '';
@@ -1579,7 +1587,7 @@ ${logo ? `<img src="${e(logo)}" alt="${e(app)}" width="96" style="display:block;
 <p style="margin:8px 0 0;font-size:14px;color:#64748b">${v(trial ? 'trialSub' : 'subSub')}</p></td></tr>
 <tr><td class="mobile-pad" style="padding:32px 40px 16px;text-align:${align}"><p style="margin:0 0 12px;font-size:16px;font-weight:600;color:#0f172a">${v('dear', { name: c.name })}</p><p style="margin:0;font-size:15px;line-height:1.65">${v(trial ? 'trialIntro' : 'subIntro')}</p></td></tr>
 <tr><td class="mobile-pad" style="padding:4px 40px 20px"><table border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#eff6ff;border-${align}:4px solid #3b82f6;border-radius:6px"><tr><td style="padding:12px 16px;font-size:13px;color:#1e40af;line-height:1.5;text-align:${align}">📺 ${e(macNote)}</td></tr></table></td></tr>
-<tr><td class="mobile-pad" style="padding:10px 40px 20px"><table border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#fef3c7;border-${align}:4px solid #f59e0b;border-radius:6px"><tr><td style="padding:12px 16px;font-size:14px;color:#b45309;line-height:1.5;text-align:${align}">${trial ? v('trialNote', { hours: s.trial.hours }) : v('subNote', { date })}</td></tr></table></td></tr>
+<tr><td class="mobile-pad" style="padding:10px 40px 20px"><table border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#fef3c7;border-${align}:4px solid #f59e0b;border-radius:6px"><tr><td style="padding:12px 16px;font-size:14px;color:#b45309;line-height:1.5;text-align:${align}">${e(dates.labels[0])}: ${e(dates.start)}<br>${e(dates.labels[1])}: ${e(dates.end)}<br>${e(dates.labels[6])}: ${e(dates.status)}</td></tr></table></td></tr>
 <tr><td class="mobile-pad" style="padding:0 40px 24px"><table border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
 <tr><td style="padding:20px 24px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;text-align:${align}"><h2 style="margin:0;font-size:17px;font-weight:700;color:#0f172a">${L.details}</h2><p style="margin:6px 0 0;font-size:13px;color:#475569;line-height:1.5">${L.detailsIntro}</p></td></tr>
 <tr><td style="padding:20px 24px"><table border="0" cellpadding="0" cellspacing="0" width="100%">${row(L.user, e(u))}${row(L.pass, e(p))}${dns ? row(L.dns, `<a href="${e(dns)}" style="color:${P};text-decoration:none;font-size:14px">${e(dns)}</a>`) : ''}
@@ -6487,6 +6495,11 @@ export function createBackend({ directory, customerDirectory, researchNow, trans
             out.push(line.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m)));
           }
           let text = out.join('\n').replace(/\n{3,}/g, '\n\n');
+          if (['login','thanks','trial'].includes(type)) {
+            const d = subscriptionDates(c, lang);
+            text = text.split('\n').filter((line,i) => !line.includes(vars.expires) || !vars.expires).join('\n');
+            text += '\n\n'+d.labels[0]+': '+d.start+'\n'+d.labels[1]+': '+d.end+'\n'+d.labels[6]+': '+d.status;
+          }
           // Extra connections are added to the login / welcome messages; the promotion to renewal, trial and order messages.
           if (vars.connections && ['login', 'thanks', 'trial'].includes(type) && !/\{connections\}/.test(tpl)) text = text.trimEnd() + '\n\n' + vars.connections;
           if (vars.promo && ['renew', 'trial', 'pay'].includes(type) && !/\{promo\}/.test(tpl)) text = text.trimEnd() + '\n\n' + vars.promo;
